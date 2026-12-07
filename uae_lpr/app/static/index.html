@@ -43,7 +43,7 @@
   .actions { display: flex; gap: 6px; flex-wrap: wrap; }
   .edit { display: none; gap: 6px; flex-wrap: wrap; align-items: center; }
   .card.editing .edit { display: flex; } .card.editing .actions { display: none; }
-  .edit input.code { width: 60px; text-transform: uppercase; } .edit input.num { width: 90px; } .edit input.name { width: 130px; }
+  .edit .f-code { width: 60px; text-transform: uppercase; } .edit .f-num { width: 90px; } .edit .f-name { width: 130px; }
   table { width: 100%; border-collapse: collapse; background: var(--card); border-radius: 12px; overflow: hidden; }
   th, td { padding: 9px 12px; border-bottom: 1px solid var(--line); text-align: left; }
   th { color: var(--muted); font-weight: 500; font-size: 12px; }
@@ -123,11 +123,11 @@ function readCard(r) {
       <button class="btn danger" data-a="reject">✗ Not a plate</button>
     </div>
     <div class="edit">
-      <select class="em">${emirateOptions(r.emirate)}</select>
-      <input class="code" placeholder="Code" value="${esc(r.code)}">
-      <input class="num" placeholder="Number" value="${esc(r.number)}" inputmode="numeric">
-      <label><input type="checkbox" class="remember"> trusted</label>
-      <input class="name" placeholder="Name (optional)">
+      <select class="f-em">${emirateOptions(r.emirate)}</select>
+      <input class="f-code" placeholder="Code" value="${esc(r.code)}">
+      <input class="f-num" placeholder="Number" value="${esc(r.number)}" inputmode="numeric">
+      <label><input type="checkbox" class="f-remember"> trusted</label>
+      <input class="f-name" placeholder="Name (optional)">
       <button class="btn primary" data-a="save">Save</button>
       <button class="btn" data-a="cancel">Cancel</button>
     </div>`;
@@ -141,8 +141,8 @@ function readCard(r) {
       if (a === "reject") { await post(`api/reads/${r.id}/reject`); toast("Marked as not a plate"); }
       if (a === "save") {
         await post(`api/reads/${r.id}/correct`, {
-          emirate: $(".em", el).value, code: $(".code", el).value, number: $(".num", el).value,
-          remember: $(".remember", el).checked, name: $(".name", el).value,
+          emirate: $(".f-em", el).value, code: $(".f-code", el).value, number: $(".f-num", el).value,
+          remember: $(".f-remember", el).checked, name: $(".f-name", el).value,
         });
         toast("Saved. The recogniser learned this correction.");
       }

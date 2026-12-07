@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.2
+- **Fix:** saving a correction with **✎ Fix** always failed with "Plate number must be
+  1-5 digits". The form read the plate badge instead of the input boxes.
+
 ## 0.3.1
 - Same-number plates: a learned misread (e.g. `62345 → B 12345`) or a near miss without
   any letters no longer picks one of several registered plates that share the number.
