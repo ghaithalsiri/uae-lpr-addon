@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.3
+- Fix install failure on current Supervisor versions ("apt-get: not found", exit code 127).
+  The Supervisor ignored `build.yaml` and built on its Alpine base image. The Debian base
+  is now set in the Dockerfile itself.
+
 ## 0.2.2 (security)
 - **Fix: `known: true` is no longer granted on fuzzy matches.** Before this, a plate one
   similar character away from a trusted plate could trigger gate automations. Trust now

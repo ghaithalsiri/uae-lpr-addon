@@ -1,5 +1,8 @@
-ARG BUILD_FROM=python:3.12-slim-bookworm
-FROM ${BUILD_FROM}
+# The base image is fixed on purpose. Newer Supervisor versions ignore build.yaml and pass
+# their Alpine base as BUILD_FROM, but the models need Debian (glibc) wheels.
+# python:3.12-slim-bookworm is multi-arch (amd64 + arm64).
+FROM python:3.12-slim-bookworm
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 ENV PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
@@ -35,4 +38,4 @@ COPY app ./app
 EXPOSE 8099
 CMD ["python", "-m", "app.main"]
 
-LABEL io.hass.type="addon" io.hass.version="0.2.2"
+LABEL io.hass.type="addon" io.hass.version="0.2.3"
