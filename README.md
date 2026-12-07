@@ -4,20 +4,25 @@ Self-learning licence plate recognition for **UAE plates**. It reads plates from
 cameras and returns the emirate, the category code and the number (`Dubai A 12345`,
 `Abu Dhabi 14 52731`, `Sharjah 3 77120`). It learns from every read you confirm or correct.
 
-* Runs locally: on an Intel iGPU through OpenVINO, or on the CPU (about 40–110 ms per frame
-  on x86). No cloud and no subscription. A Coral stays free for Frigate.
-* Understands the UAE plate grammar: letter codes, Abu Dhabi and Sharjah numeric codes, and
-  1–5 digit numbers. It also re-reads the white-on-red category box that generic models skip.
-* Learns your cameras: remembers misreads and character confusions, matches against plates
-  it has seen before, and learns each emirate's plate appearance.
-* Optional training tool for a UAE-specific OCR model that also predicts the emirate.
-* Home Assistant entities (`sensor`, `image`, `event`) through MQTT discovery, and the Frigate
-  sub label is set to the plate or the owner's name.
-* Review and training UI in the HA sidebar (Ingress).
+* **Runs locally.** Uses the Intel iGPU through OpenVINO, or the CPU (about 40–110 ms per
+  frame on x86). No cloud and no subscription. A Coral stays free for Frigate.
+* **Understands the UAE plate grammar.** Letter codes, Abu Dhabi and Sharjah numeric codes,
+  and 1–5 digit numbers. It also re-reads the white-on-red Abu Dhabi code box that generic
+  models skip, and uses Frigate's own LPR text (0.16+) as extra evidence.
+* **Learns your cameras.** It remembers misreads and character confusions, matches against
+  plates it has seen before, and learns each emirate's plate appearance.
+* **Safe for gates.** `known: true` is only set for plates you registered, and only when the
+  plate was really read. It is never set on a near miss, and never when two of your plates
+  share a number and the code wasn't read (`A 12345` / `B 12345` → "My car or Car 2").
+* **Home Assistant entities** (`sensor`, `image`, `event`) through MQTT discovery, and the
+  result is written back to Frigate (sub label and recognised plate).
+* **Review UI** in the HA sidebar (Ingress): confirm, fix, reject or delete reads, manage
+  plates, and watch accuracy improve.
+* **Optional training tool** for a UAE-specific OCR model that also predicts the emirate.
 
 ## Screenshots
 
-**Review.** Confirm, fix or reject each read. Every answer teaches the recogniser.
+**Review.** Confirm, fix, reject or delete each read. Every answer teaches the recogniser.
 
 ![Review tab](docs/images/review.png)
 
@@ -25,12 +30,13 @@ cameras and returns the emirate, the category code and the number (`Dubai A 1234
 
 ![Fixing a read](docs/images/review_fix.png)
 
-**Plates.** Trusted plates (yours, used for gates) and learned plates (used only to correct spelling).
+**Plates.** Trusted plates (yours, used for gates) and learned plates (used only to correct
+spelling).
 
 ![Plates tab](docs/images/plates.png)
 
-**Learning.** Accuracy over time, emirate samples, learned character confusions, and the
-training dataset download.
+**Learning.** Accuracy over time, emirate samples, learned character confusions, the
+inference device, and the training dataset download.
 
 ![Learning tab](docs/images/learning.png)
 
@@ -38,23 +44,77 @@ training dataset download.
 
 ## Install
 
-**As an add-on repository (recommended):**
+Use the **official Add-on Store** (not HACS: HACS is for integrations, not add-ons).
 
-1. In Home Assistant, go to **Settings → Add-ons → Add-on Store → ⋮ → Repositories** and
-   add `https://github.com/ghaithalsiri/uae-lpr-addon`.
-2. Install **UAE Plate Recognition**. The first build takes a few minutes because the
-   models are baked into the image. Set `frigate_url` and `cameras`, then start it.
+1. In Home Assistant, go to **Settings → Add-ons → Add-on Store → ⋮ → Repositories** and add
+   `https://github.com/ghaithalsiri/uae-lpr-addon`.
+2. Install **UAE Plate Recognition**. The first build takes 5–15 minutes because the models
+   are baked into the image.
+3. Open the add-on's **Configuration** tab (not `configuration.yaml`) and set at least:
 
-**As a local add-on:** copy the `uae_lpr` folder into `/addons/` on your HA host (Samba or
-SSH add-on). Then go to **Add-on Store → ⋮ → Check for updates → Local add-ons**.
+   ```yaml
+   frigate_url: http://ccab4aaf-frigate:5000   # Frigate (Full Access): http://ccab4aaf-frigate-fa:5000
+   cameras:
+     - Driveway        # Frigate camera names; any case, "camera.driveway" also works
+   default_emirate: DXB
+   ```
 
-**Home Assistant Container (no Supervisor):** use `docker-compose.yml`.
+4. Start the add-on and open the **Log**. A healthy start looks like this:
+
+   ```
+   UAE Plate Recognition 0.3.5
+   Loaded 2 known plates, 0 learned aliases, 0 emirate samples
+   Running models on: openvino-cpu+gpu
+   Frigate reachable at http://ccab4aaf-frigate-fa:5000. Frigate cameras: Driveway, Small_Gate
+   Driveway: OK, receiving pictures (2688x1520)
+   ```
+
+5. Register your own cars in the **Plates** tab (or under `known_plates` in the options).
 
 Requirements: Frigate with MQTT enabled, and the Mosquitto broker add-on (detected
 automatically).
 
-See [`uae_lpr/DOCS.md`](uae_lpr/DOCS.md) for options, entities and camera tips, and
-[`examples/automations.yaml`](examples/automations.yaml) for a gate-opening automation.
+**Other ways to run it:** copy the `uae_lpr` folder to `/addons/` for a local add-on, or use
+`docker-compose.yml` for Home Assistant Container (no Supervisor).
+
+## Hardware
+
+On an Intel mini PC with Quick Sync and a Coral, the work is split:
+
+| Hardware | Used by | For |
+|---|---|---|
+| Google Coral | Frigate | Object detection |
+| Intel iGPU, video decode (Quick Sync) | Frigate | Decoding camera streams |
+| Intel iGPU, compute (OpenVINO) | this add-on | Plate OCR (and detection where the driver allows) |
+
+`inference_device: auto` tries the GPU, then the GPU in FP32, then the detector on the CPU
+with OCR on the GPU (`openvino-cpu+gpu`), then the CPU only. It remembers what worked, so
+later starts skip the failed attempts.
+
+## Every read and what it means
+
+| Log / UI | Meaning |
+|---|---|
+| `match=exact` | The registered plate was read exactly: `known: true` |
+| `match=alias` | A misread you corrected before was seen again: `known: true` |
+| `match=number` | The exact number was read without the code, and only one registered plate has it: `known: true` |
+| `match=fuzzy` | A near miss of a registered plate: `seen_before: true`, never `known` |
+| `name: "My car or Car 2"` | Two registered plates share the number and the code wasn't read: never `known` |
+| `ended: no plate found` | Frigate saw a vehicle but no plate could be read |
+
+See [`uae_lpr/DOCS.md`](uae_lpr/DOCS.md) for all options, entities, camera tips and the
+security model, and [`examples/automations.yaml`](examples/automations.yaml) for a
+gate-opening automation.
+
+## Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| Build fails with `apt-get: not found` | Update to 0.2.3 or later |
+| `Camera 'x' is not a Frigate camera` | Use one of the names the log lists |
+| `Cannot reach Frigate` | Check `frigate_url` (Full Access Frigate ends in `-fa:5000`) |
+| The panel looks outdated after an update, or Save says "page is out of date" | HA app: **Settings → Companion app → Troubleshooting → Reset frontend cache**, then reopen the app |
+| Many reads miss the code letter | Make the plate bigger in the image (zoom or a dedicated camera) and use a faster shutter at night |
 
 ## Layout
 
@@ -66,11 +126,11 @@ uae_lpr/                 the add-on
     uae_plates.py        UAE plate grammar, OCR-to-candidates
     learning.py          confusion model, misread memory, known-plate matching, voting
     emirate.py           visual emirate classifier (kNN on colour and layout)
-    recognizer.py        plate detector + OCR (fast-alpr), Abu Dhabi code-box re-read
-    processor.py         per-event pipeline, publishing, learning from reviews
-    bridge.py            Frigate MQTT/HTTP in, HA MQTT discovery out
+    recognizer.py        plate detector + OCR (fast-alpr), device selection, Abu Dhabi code box
+    processor.py         per-event pipeline, trust rules, publishing, learning from reviews
+    bridge.py            Frigate MQTT/HTTP in, HA MQTT discovery out, startup checks
     storage.py           SQLite + crops in /data
-    web.py, static/      review UI and API
+    web.py, static/      review UI and API (ingress only)
 tools/train_uae_ocr.py   train a UAE OCR model from your verified reads
 tests/                   pytest suite
 ```
@@ -81,3 +141,5 @@ tests/                   pytest suite
 pip install -r requirements-dev.txt
 pytest
 ```
+
+See [`uae_lpr/CHANGELOG.md`](uae_lpr/CHANGELOG.md) for the release history.
