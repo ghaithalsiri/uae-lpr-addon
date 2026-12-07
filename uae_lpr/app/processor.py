@@ -64,10 +64,11 @@ class Processor:
 
     def _frame(self, text: str, conf: float, source: str,
                plate_bgr: np.ndarray | None) -> FrameRead | None:
+        raw_text = text
         text = normalize(text)
         if not text:
             return None
-        cands = parse_ocr(text, conf)
+        cands = parse_ocr(raw_text, conf)
         alias = self.knowledge.lookup_alias(text)
         if alias is not None:
             hints = {alias.emirate} if alias.emirate != UNKNOWN else emirates_for_code(alias.code)

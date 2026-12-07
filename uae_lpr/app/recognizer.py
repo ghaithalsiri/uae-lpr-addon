@@ -84,7 +84,7 @@ class Recognizer:
             self._last_number = text
             code = self._reread_code_box(crop, left_context)
             if code:
-                text = code[0] + text
+                text = f"{code[0]} {text}"  # explicit split for the plate grammar
                 confs = code[1] + confs
         return text, float(np.mean(confs)), confs, res.region, float(res.region_confidence or 0.0)
 

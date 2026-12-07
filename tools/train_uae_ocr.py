@@ -91,12 +91,15 @@ FONTS = [cv2.FONT_HERSHEY_DUPLEX, cv2.FONT_HERSHEY_SIMPLEX, cv2.FONT_HERSHEY_TRI
 # --------------------------------------------------------------- synthetic
 def _rand_plate_text(rng: random.Random) -> tuple[str, str, str]:
     """Returns (style, code, number)."""
-    style = rng.choice(["letter", "letter", "two_letter", "num_box", "num_band", "square"])
+    style = rng.choice(["dubai_panel", "dubai_panel", "dubai_panel", "letter", "two_letter",
+                        "num_box", "num_band", "square"])
     number = str(rng.randint(1, 99999 if rng.random() < 0.8 else 9999))
     if style == "two_letter":
         code = "".join(rng.choice("ABCDEFGHIJKLMNOPQRSTUVWXYZ") for _ in range(2))
     elif style in ("num_box", "num_band"):
         code = str(rng.randint(1, 50 if style == "num_box" else 4))
+    elif style == "dubai_panel" and rng.random() < 0.25:
+        code = "".join(rng.choice("ABCDEFGHIJKLMNOPQRSTUVWXYZ") for _ in range(2))
     else:
         code = rng.choice("ABCDEFGHIJKLMNOPQRSTUVWXYZ")
     return style, code, number
@@ -120,6 +123,15 @@ def _render(style: str, code: str, number: str, rng: random.Random) -> np.ndarra
             cv2.rectangle(img, (6, 6), (110, 103), box, -1)
             cv2.putText(img, code, (18 if len(code) == 2 else 38, 85), font, 2.2, (255, 255, 255), thick)
             x = 165
+        elif style == "dubai_panel":
+            # Current Dubai design: small emirate logo text on top of a left panel,
+            # the code letter(s) underneath, the big number on the right.
+            cv2.putText(img, rng.choice(["DUBAI", "DUBAI", "DXB"]), (14, 40),
+                        cv2.FONT_HERSHEY_SIMPLEX, rng.uniform(0.7, 1.0), ink, 2)
+            cv2.putText(img, code, (26, 96), font, rng.uniform(1.2, 1.6), ink, thick - 1)
+            if rng.random() < 0.6:
+                cv2.line(img, (125, 10), (125, 100), ink, 2)
+            x = 150
         elif style == "num_band":
             band = (rng.randint(0, 40), rng.randint(100, 150), rng.randint(220, 255))
             cv2.rectangle(img, (4, 4), (515, 26), band, -1)

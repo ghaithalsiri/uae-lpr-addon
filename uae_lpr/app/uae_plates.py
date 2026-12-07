@@ -201,6 +201,7 @@ def parse_ocr(raw_text: str, confidence: float = 1.0) -> list[Candidate]:
     s = normalize(raw_text)
     if not s or len(s) > 8:
         return []
+    digits_only = s.isdigit()
     found: dict[str, Candidate] = {}
 
     def add(code: str, number: str, penalty: float, prior: float, reason: str) -> None:
@@ -233,14 +234,20 @@ def parse_ocr(raw_text: str, confidence: float = 1.0) -> list[Candidate]:
             # Numeric code first (Abu Dhabi "14 12345", Sharjah "3 1234").
             hc = _letters_to_digits(head)
             if hc and dg and hc[0].isdigit() and not hc[0].startswith("0"):
-                # Pure-digit strings are ambiguous: is "112345" code 1 + 12345 or
-                # code 11 + 2345? Prefer splits giving a 4-5 digit number.
-                prior = 0.9
+                # A pure-digit read of 5 or fewer characters is almost always
+                # the number alone with the code missed (generic models skip
+                # Dubai's code under the logo and Abu Dhabi's red box), so do
+                # not carve a code out of it. 6-7 digits must contain a code.
+                prior = 0.5 if (digits_only and len(s) <= 5) else 0.9
                 add(hc[0], dg[0], hc[1] * dg[1], prior, "numeric-code")
         else:
             dg = _letters_to_digits(tail)
             if dg:
-                add("", dg[0], dg[1], 0.45, "no-code")
+                add("", dg[0], dg[1], 0.95 if digits_only else 0.45, "no-code")
+    # The recogniser marks a code it recovered separately as "CODE NUMBER".
+    m = re.fullmatch(r"\s*([A-Z]{1,2}|[1-9]\d?)\s+(\d{1,5})\s*", (raw_text or "").upper())
+    if m:
+        add(m.group(1), m.group(2), 1.0, 1.0, "recovered-code")
     # Number first, letter code last (some two-row plates are read bottom-up).
     m = re.fullmatch(r"(\d{1,5})([A-Z]{1,2})", s)
     if m:

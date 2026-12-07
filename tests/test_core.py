@@ -37,6 +37,24 @@ def test_numeric_code_hints():
     assert parse_ocr("AB1234")[0].emirate_hints == {"DXB"}
 
 
+def test_digits_only_read_keeps_number_whole():
+    # Real Dubai frames: generic OCR drops the code under the logo and returns
+    # just "31642". That must not become "Abu Dhabi 3 1642".
+    top = parse_ocr("31642", 0.95)[0]
+    assert (top.plate.code, top.plate.number) == ("", "31642")
+    # A code the recogniser recovered separately is kept as such.
+    top = parse_ocr("5 4410", 0.95)[0]
+    assert (top.plate.code, top.plate.number) == ("5", "4410")
+
+
+def test_missing_code_matches_registered_plate():
+    k = Knowledge()
+    k.add_known(KnownPlate(Plate("K", "31642", "DXB"), "Car 1", "user"))
+    k.add_known(KnownPlate(Plate("G", "57390", "DXB"), "Car 2", "user"))
+    assert k.match_known("31642").known.name == "Car 1"
+    assert k.match_known("857390").known.name == "Car 2"  # G misread as 8
+
+
 def test_parse_rejects_garbage():
     assert parse_ocr("") == []
     assert parse_ocr("ABCDEFGHIJ") == []
