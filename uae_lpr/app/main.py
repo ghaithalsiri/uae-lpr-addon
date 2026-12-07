@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import signal
 
 from aiohttp import web
@@ -24,6 +25,7 @@ def main() -> None:
         format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
     )
     log = logging.getLogger("uae_lpr")
+    log.info("UAE Plate Recognition %s", os.environ.get("UAE_LPR_VERSION", "dev"))
     # Third-party chatter.
     for noisy in ("open_image_models", "fast_plate_ocr", "aiohttp.access"):
         logging.getLogger(noisy).setLevel(logging.WARNING)

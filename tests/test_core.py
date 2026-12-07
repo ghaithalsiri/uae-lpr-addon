@@ -352,3 +352,16 @@ def test_camera_entity_ids_are_accepted():
     from app.bridge import camera_names
     assert camera_names(["camera.driveway", "gate", " ", None]) == {"driveway", "gate"}
     assert camera_names(None) == set()
+
+
+def test_remembered_device_goes_first(tmp_path):
+    from app.recognizer import prefer_remembered, remember
+    plans = [("openvino-gpu", 1, 1), ("openvino-cpu+gpu", 2, 2), ("cpu", 3, 3)]
+    state = tmp_path / "device.txt"
+    assert prefer_remembered(plans, state, "v1|auto") == plans  # nothing saved yet
+    remember(state, "v1|auto", "openvino-cpu+gpu")
+    assert [p[0] for p in prefer_remembered(plans, state, "v1|auto")] == [
+        "openvino-cpu+gpu", "openvino-gpu", "cpu"]
+    # New add-on version or a different option: probe everything again.
+    assert prefer_remembered(plans, state, "v2|auto") == plans
+    assert prefer_remembered(plans, state, "v1|cpu") == plans

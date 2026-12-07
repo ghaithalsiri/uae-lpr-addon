@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import threading
 from dataclasses import dataclass
 from pathlib import Path
@@ -79,6 +80,28 @@ def provider_plans(device: str, available: list[str], gpu_present: bool,
     return plans
 
 
+def prefer_remembered(plans: list, state: Path | None, stamp: str) -> list:
+    """Move the plan that worked last time (for this version + option) to the front."""
+    try:
+        saved_stamp, name = state.read_text().strip().split("\n")[:2]
+    except (AttributeError, OSError, ValueError):
+        return plans
+    if saved_stamp != stamp:
+        return plans
+    i = next((i for i, p in enumerate(plans) if p[0] == name), None)
+    return plans if i is None else [plans[i]] + plans[:i] + plans[i + 1:]
+
+
+def remember(state: Path | None, stamp: str, name: str) -> None:
+    if state is None:
+        return
+    try:
+        state.parent.mkdir(parents=True, exist_ok=True)
+        state.write_text(f"{stamp}\n{name}\n")
+    except OSError:
+        pass
+
+
 class Recognizer:
     def __init__(self, ocr_model: str, detector_model: str, detector_threshold: float,
                  custom_model_dir: str | None = None, device: str = "auto",
@@ -106,6 +129,11 @@ class Recognizer:
         log.info("Loading detector %s and OCR %s", detector_model, self.model_name)
         plans = provider_plans(device, ort.get_available_providers(),
                                Path(GPU_DEVICE).exists(), cache_dir)
+        # Start with the plan that worked last time, so known-bad GPU attempts (and
+        # their alarming error output) are skipped. Re-probe after an add-on update.
+        state = Path(cache_dir).parent / "device.txt" if cache_dir else None
+        stamp = f"{os.environ.get('UAE_LPR_VERSION', '')}|{device}"
+        plans = prefer_remembered(plans, state, stamp)
         self.alpr = None
         for name, det_providers, ocr_providers in plans:
             try:
@@ -124,6 +152,7 @@ class Recognizer:
                 alpr.predict(np.zeros((384, 640, 3), np.uint8))
                 alpr.ocr.predict(np.full((64, 128, 3), 255, np.uint8))
                 self.alpr, self.device = alpr, name
+                remember(state, stamp, name)
                 break
             except Exception as exc:  # noqa: BLE001
                 log.warning("Inference device %s unavailable (%s), trying the next one",

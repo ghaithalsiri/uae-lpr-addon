@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.6
+- Remembers the inference device that worked and tries it first on later starts, so the
+  GPU errors from failed attempts are no longer printed on every start. All devices are
+  tried again after an update or when `inference_device` changes.
+- The add-on version is printed at startup.
+
 ## 0.2.5
 - Intel GPU: if the plate detector fails to compile on the GPU (seen with some OpenVINO
   GPU plugin versions: "Reshape /end2end/Unsqueeze ... incompatible"), the add-on now
