@@ -107,6 +107,7 @@ class Bridge:
         self.prefix = settings.mqtt_topic_prefix
         self.fprefix = settings.frigate_topic_prefix
         self.cameras = camera_names(settings.cameras)
+        self._camera_keys = {c.lower() for c in self.cameras}  # Frigate names are case-sensitive
         self.labels = set(settings.labels or [])
         self.jobs: queue.Queue = queue.Queue(maxsize=32)
         self._announced: set[str] = set()
@@ -148,10 +149,12 @@ class Bridge:
                     warned = True
                 time.sleep(60)
         log.info("Frigate reachable at %s. Frigate cameras: %s", url, ", ".join(names) or "none")
-        for cam in sorted(self.cameras) if self.cameras else names:
-            if cam not in names:
+        by_key = {n.lower(): n for n in names}
+        for wanted in sorted(self.cameras) if self.cameras else names:
+            cam = by_key.get(wanted.lower())
+            if cam is None:
                 log.warning("Camera '%s' is not a Frigate camera. Use one of: %s",
-                            cam, ", ".join(names))
+                            wanted, ", ".join(names))
                 continue
             img = self.frigate.image(cam, "", "latest")
             if img is None:
@@ -204,8 +207,11 @@ class Bridge:
         except Exception:  # noqa: BLE001
             log.exception("Bad message on %s", msg.topic)
 
+    def _wanted(self, camera) -> bool:
+        return not self._camera_keys or str(camera or "").lower() in self._camera_keys
+
     def _accept(self, after: dict) -> bool:
-        if self.cameras and after.get("camera") not in self.cameras:
+        if not self._wanted(after.get("camera")):
             return False
         if self.labels and after.get("label") not in self.labels:
             return False
@@ -248,7 +254,7 @@ class Bridge:
         if payload.get("type") != "lpr" or not self.s.use_frigate_lpr_text:
             return
         camera = payload.get("camera", "")
-        if self.cameras and camera not in self.cameras:
+        if not self._wanted(camera):
             return
         # "plate" is the text read; "name" is the owner name from Frigate's known
         # plates (e.g. "John's Car") and must never be treated as a plate.

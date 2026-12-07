@@ -365,3 +365,13 @@ def test_remembered_device_goes_first(tmp_path):
     # New add-on version or a different option: probe everything again.
     assert prefer_remembered(plans, state, "v2|auto") == plans
     assert prefer_remembered(plans, state, "v1|cpu") == plans
+
+
+def test_camera_names_ignore_case():
+    from app.bridge import Bridge, camera_names
+    b = Bridge.__new__(Bridge)
+    b.cameras = camera_names(["camera.driveway"])
+    b._camera_keys = {c.lower() for c in b.cameras}
+    assert b._wanted("Driveway") and b._wanted("driveway") and not b._wanted("Doorbell")
+    b._camera_keys = set()
+    assert b._wanted("anything")  # no cameras configured: all cameras

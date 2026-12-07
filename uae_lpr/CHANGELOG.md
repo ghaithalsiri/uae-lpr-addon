@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.8
+- Camera names in `cameras` are matched without regard to case (`driveway` matches
+  Frigate's `Driveway`).
+
 ## 0.2.7
 - Startup check: the log says whether Frigate is reachable, lists Frigate's cameras,
   warns about camera names that don't exist, and confirms pictures are received.
