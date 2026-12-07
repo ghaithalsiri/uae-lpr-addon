@@ -388,9 +388,9 @@ def test_remembered_device_goes_first(tmp_path):
 def test_camera_names_ignore_case():
     from app.bridge import Bridge, camera_names
     b = Bridge.__new__(Bridge)
-    b.cameras = camera_names(["camera.driveway"])
+    b.cameras = camera_names(["camera.front_gate"])
     b._camera_keys = {c.lower() for c in b.cameras}
-    assert b._wanted("Driveway") and b._wanted("driveway") and not b._wanted("Doorbell")
+    assert b._wanted("Front_Gate") and b._wanted("front_gate") and not b._wanted("backyard")
     b._camera_keys = set()
     assert b._wanted("anything")  # no cameras configured: all cameras
 
