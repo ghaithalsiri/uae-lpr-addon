@@ -34,4 +34,4 @@ COPY app ./app
 EXPOSE 8099
 CMD ["python", "-m", "app.main"]
 
-LABEL io.hass.type="addon" io.hass.version="0.2.0"
+LABEL io.hass.type="addon" io.hass.version="0.2.1"

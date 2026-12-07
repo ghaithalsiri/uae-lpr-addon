@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.1
+- Checked against Frigate 0.18: also writes the corrected plate to the event's recognised
+  licence plate (searchable in Frigate), and ignores Frigate echoing it back.
+- Fix: Frigate's `lpr` updates no longer treat the owner name as plate text.
+- Sub-label score is clamped to Frigate's accepted range.
+
 ## 0.2.0
 - Intel GPU acceleration via OpenVINO (new `inference_device` option, default `auto`), with
   automatic fallback to OpenVINO-on-CPU and then plain CPU. OpenVINO on CPU alone is about

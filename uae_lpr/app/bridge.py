@@ -15,6 +15,7 @@ import numpy as np
 import paho.mqtt.client as mqtt
 
 from .processor import Processor
+from .uae_plates import normalize
 
 log = logging.getLogger(__name__)
 DEVICE = {
@@ -52,15 +53,28 @@ class FrigateClient:
                 log.debug("Frigate fetch %s failed: %s", path, exc)
         return None
 
-    def set_sub_label(self, event_id: str, label: str, score: float) -> None:
-        body = json.dumps({"subLabel": label[:100], "subLabelScore": round(min(score, 1.0), 2)}).encode()
+    def _post(self, path: str, body: dict) -> None:
         req = urllib.request.Request(
-            f"{self.base}/api/events/{event_id}/sub_label", data=body,
+            f"{self.base}{path}", data=json.dumps(body).encode(),
             headers={"Content-Type": "application/json"}, method="POST")
         try:
             urllib.request.urlopen(req, timeout=5).read()
         except Exception as exc:  # noqa: BLE001
-            log.debug("Setting Frigate sub label failed: %s", exc)
+            log.debug("Frigate POST %s failed: %s", path, exc)
+
+    @staticmethod
+    def _score(score: float) -> float:
+        return round(min(max(score, 0.01), 1.0), 2)  # Frigate requires 0 < score <= 1
+
+    def set_sub_label(self, event_id: str, label: str, score: float) -> None:
+        self._post(f"/api/events/{event_id}/sub_label",
+                   {"subLabel": label[:100], "subLabelScore": self._score(score)})
+
+    def set_recognized_plate(self, event_id: str, plate: str, score: float) -> None:
+        """Frigate 0.16+: store the plate on the event (searchable in Frigate's UI)."""
+        self._post(f"/api/events/{event_id}/recognized_license_plate",
+                   {"recognizedLicensePlate": plate[:100],
+                    "recognizedLicensePlateScore": self._score(score)})
 
 
 class Bridge:
@@ -74,6 +88,9 @@ class Bridge:
         self.labels = set(settings.labels or [])
         self.jobs: queue.Queue = queue.Queue(maxsize=32)
         self._announced: set[str] = set()
+        # Plates we wrote back to Frigate, per event: Frigate echoes them over MQTT
+        # and they must not be counted as new evidence.
+        self._written: dict[str, str] = {}
         self.connected = False
 
         self.client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="uae_lpr_addon")
@@ -155,11 +172,12 @@ class Bridge:
         # Frigate 0.16+ native LPR text: feed it into the vote.
         if self.s.use_frigate_lpr_text:
             text = after.get("recognized_license_plate")
-            if text:
+            if text and normalize(text) != self._written.get(event_id):
                 score = float(after.get("recognized_license_plate_score") or 0.8)
                 self.p.add_frigate_text(event_id, camera, label, text, score)
         if kind == "end":
             self._enqueue(("end", event_id))
+            self._written.pop(event_id, None)
             return
         # Parked cars: a few frames are enough.
         if after.get("stationary") and self.p.frames_done(event_id) >= 3:
@@ -184,8 +202,10 @@ class Bridge:
         camera = payload.get("camera", "")
         if self.cameras and camera not in self.cameras:
             return
-        text = payload.get("plate") or payload.get("name")
-        if text and payload.get("id"):
+        # "plate" is the text read; "name" is the owner name from Frigate's known
+        # plates (e.g. "John's Car") and must never be treated as a plate.
+        text = payload.get("plate")
+        if text and payload.get("id") and normalize(text) != self._written.get(payload["id"]):
             self.p.add_frigate_text(payload["id"], camera, "car", text,
                                     float(payload.get("score") or 0.8))
 
@@ -294,7 +314,15 @@ class Bridge:
             self.client.publish(f"{self.prefix}/{camera}/image", crop_jpeg, retain=True)
             self.client.publish(f"{self.prefix}/last/image", crop_jpeg, retain=True)
         if self.s.set_frigate_sub_label and result.get("event_id"):
+            event_id, conf = result["event_id"], result["confidence"]
             label = result["name"] or result["display"]
-            threading.Thread(target=self.frigate.set_sub_label,
-                             args=(result["event_id"], label, result["confidence"]),
-                             daemon=True).start()
+            plate = f"{result['code']}{result['number']}"
+            self._written[event_id] = plate
+            if len(self._written) > 500:  # events normally end; bound it anyway
+                self._written.pop(next(iter(self._written)))
+
+            def write_back() -> None:
+                self.frigate.set_sub_label(event_id, label, conf)
+                self.frigate.set_recognized_plate(event_id, plate, conf)
+
+            threading.Thread(target=write_back, daemon=True).start()
