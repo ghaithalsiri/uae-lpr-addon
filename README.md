@@ -55,7 +55,7 @@ Use the **official Add-on Store** (not HACS: HACS is for integrations, not add-o
    ```yaml
    frigate_url: http://ccab4aaf-frigate:5000   # Frigate (Full Access): http://ccab4aaf-frigate-fa:5000
    cameras:
-     - Driveway        # Frigate camera names; any case, "camera.driveway" also works
+     - front_gate      # Frigate camera names; any case, "camera.front_gate" also works
    default_emirate: DXB
    ```
 
@@ -65,8 +65,8 @@ Use the **official Add-on Store** (not HACS: HACS is for integrations, not add-o
    UAE Plate Recognition 0.3.5
    Loaded 2 known plates, 0 learned aliases, 0 emirate samples
    Running models on: openvino-cpu+gpu
-   Frigate reachable at http://ccab4aaf-frigate-fa:5000. Frigate cameras: Driveway, Small_Gate
-   Driveway: OK, receiving pictures (2688x1520)
+   Frigate reachable at http://ccab4aaf-frigate:5000. Frigate cameras: backyard, front_gate
+   front_gate: OK, receiving pictures (1920x1080)
    ```
 
 5. Register your own cars in the **Plates** tab (or under `known_plates` in the options).
