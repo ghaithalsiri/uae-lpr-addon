@@ -14,6 +14,27 @@ cameras and returns the emirate, the category code and the number (`Dubai A 1234
   sub label is set to the plate or the owner's name.
 * Review and training UI in the HA sidebar (Ingress).
 
+## Screenshots
+
+**Review.** Confirm, fix or reject each read. Every answer teaches the recogniser.
+
+![Review tab](docs/images/review.png)
+
+**Fixing a read.** Set the emirate, code and number, and optionally make it a trusted plate.
+
+![Fixing a read](docs/images/review_fix.png)
+
+**Plates.** Trusted plates (yours, used for gates) and learned plates (used only to correct spelling).
+
+![Plates tab](docs/images/plates.png)
+
+**Learning.** Accuracy over time, emirate samples, learned character confusions, and the
+training dataset download.
+
+![Learning tab](docs/images/learning.png)
+
+<sub>Screenshots use synthetic test plates.</sub>
+
 ## Install
 
 **As an add-on repository (recommended):**
