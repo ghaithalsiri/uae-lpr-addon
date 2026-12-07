@@ -1,0 +1,74 @@
+name: UAE Plate Recognition
+version: "0.1.0"
+slug: uae_lpr
+description: Self-learning UAE licence plate recognition for Frigate (emirate, code and number)
+url: https://github.com/ghaithalsiri/uae-lpr-addon
+arch:
+  - amd64
+  - aarch64
+init: false
+startup: application
+boot: auto
+ingress: true
+ingress_port: 8099
+panel_icon: mdi:car-search
+panel_title: UAE Plates
+services:
+  - mqtt:need
+map:
+  - share:rw
+options:
+  frigate_url: http://ccab4aaf-frigate:5000
+  frigate_topic_prefix: frigate
+  cameras: []
+  labels:
+    - car
+    - motorcycle
+    - bus
+    - license_plate
+  image_source: latest
+  max_frames_per_event: 8
+  min_frame_interval: 0.7
+  use_frigate_lpr_text: true
+  set_frigate_sub_label: true
+  min_confidence: 0.55
+  publish_unknown_plates: true
+  known_plate_max_distance: 1.0
+  default_emirate: ""
+  auto_learn: true
+  ocr_model: cct-s-v2-global-model
+  detector_threshold: 0.35
+  custom_model: false
+  known_plates: []
+  keep_days: 30
+  log_level: info
+schema:
+  frigate_url: url
+  frigate_topic_prefix: str
+  cameras:
+    - str
+  labels:
+    - str
+  image_source: list(latest|snapshot)
+  max_frames_per_event: int(1,50)
+  min_frame_interval: float(0,10)
+  use_frigate_lpr_text: bool
+  set_frigate_sub_label: bool
+  min_confidence: float(0,1)
+  publish_unknown_plates: bool
+  known_plate_max_distance: float(0,3)
+  default_emirate: list(|DXB|AUH|SHJ|AJM|UAQ|RAK|FUJ)
+  auto_learn: bool
+  ocr_model: list(cct-s-v2-global-model|cct-xs-v2-global-model|cct-s-v1-global-model|global-plates-mobile-vit-v2-model)
+  detector_threshold: float(0.05,0.95)
+  custom_model: bool
+  known_plates:
+    - plate: str
+      name: str?
+  keep_days: int(1,3650)
+  mqtt_host: str?
+  mqtt_port: port?
+  mqtt_username: str?
+  mqtt_password: password?
+  mqtt_topic_prefix: str?
+  log_level: list(debug|info|warning|error)

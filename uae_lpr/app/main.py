@@ -1,0 +1,81 @@
+"""Entry point: python -m app.main"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import signal
+
+from aiohttp import web
+
+from .bridge import Bridge
+from .config import load_settings, resolve_mqtt
+from .emirate import EmirateClassifier
+from .learning import Knowledge
+from .processor import Processor
+from .recognizer import Recognizer
+from .storage import Storage
+
+
+def main() -> None:
+    settings = load_settings()
+    logging.basicConfig(
+        level=getattr(logging, str(settings.log_level).upper(), logging.INFO),
+        format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
+    )
+    log = logging.getLogger("uae_lpr")
+    # Third-party chatter.
+    for noisy in ("open_image_models", "fast_plate_ocr", "aiohttp.access"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
+
+    settings.data_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        settings.custom_model_dir.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        pass
+
+    storage = Storage(settings.data_dir)
+    knowledge = Knowledge(max_distance=float(settings.known_plate_max_distance))
+    classifier = EmirateClassifier()
+    storage.load_into(knowledge, classifier, settings.known_plates or [])
+    log.info("Loaded %d known plates, %d learned aliases, %d emirate samples",
+             len(knowledge.known), len(knowledge.aliases), sum(classifier.counts().values()))
+
+    recognizer = Recognizer(
+        settings.ocr_model, settings.detector_model, float(settings.detector_threshold),
+        str(settings.custom_model_dir) if settings.custom_model else None)
+    processor = Processor(settings, storage, knowledge, classifier, recognizer)
+    bridge = Bridge(settings, processor, resolve_mqtt(settings))
+    bridge.start()
+
+    async def run_in_thread(fn, *args):
+        return await asyncio.get_running_loop().run_in_executor(None, fn, *args)
+
+    app = build_web(processor, run_in_thread)
+
+    async def serve():
+        runner = web.AppRunner(app)
+        await runner.setup()
+        site = web.TCPSite(runner, "0.0.0.0", settings.web_port)
+        await site.start()
+        log.info("Review UI listening on :%d", settings.web_port)
+        stop = asyncio.Event()
+        loop = asyncio.get_running_loop()
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            loop.add_signal_handler(sig, stop.set)
+        await stop.wait()
+        log.info("Shutting down")
+        bridge.stop()
+        await runner.cleanup()
+
+    asyncio.run(serve())
+
+
+def build_web(processor, run_in_thread):
+    from .web import build_app
+
+    return build_app(processor, run_in_thread)
+
+
+if __name__ == "__main__":
+    main()

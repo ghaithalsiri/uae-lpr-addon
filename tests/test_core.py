@@ -1,0 +1,258 @@
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "uae_lpr"))
+
+from app.config import DEFAULTS, Settings  # noqa: E402
+from app.emirate import EmirateClassifier, plate_features  # noqa: E402
+from app.learning import ConfusionModel, Knowledge, KnownPlate, align  # noqa: E402
+from app.processor import Processor  # noqa: E402
+from app.recognizer import RawRead  # noqa: E402
+from app.storage import Storage  # noqa: E402
+from app.uae_plates import Plate, parse_key, parse_ocr  # noqa: E402
+
+
+# ------------------------------------------------------------------ grammar
+@pytest.mark.parametrize("raw,code,number", [
+    ("A12345", "A", "12345"),
+    ("BB1234", "BB", "1234"),
+    ("A812345", "AB", "12345"),  # 8->B in the code slot
+    ("D1Z34S", "D", "12345"),   # Z->2 and S->5 in the number slot
+    ("A1234S", "A", "12345"),   # S->5 in number slot
+    ("1412345", "14", "12345"),  # Abu Dhabi category 14
+    ("12345A", "A", "12345"),   # two-row plate read bottom-up
+])
+def test_parse_ocr_top_candidate(raw, code, number):
+    top = parse_ocr(raw, 0.9)[0]
+    assert (top.plate.code, top.plate.number) == (code, number)
+
+
+def test_numeric_code_hints():
+    top = parse_ocr("312345")[0]
+    assert top.plate.code == "3" and top.emirate_hints == {"AUH", "SHJ"}
+    assert parse_ocr("2112345")[0].emirate_hints == {"AUH"}
+    assert parse_ocr("AB1234")[0].emirate_hints == {"DXB"}
+
+
+def test_parse_rejects_garbage():
+    assert parse_ocr("") == []
+    assert parse_ocr("ABCDEFGHIJ") == []
+    assert all(not c.plate.number.startswith("0") for c in parse_ocr("A01234"))
+
+
+@pytest.mark.parametrize("text,key", [
+    ("DXB A 12345", "DXB A 12345"),
+    ("Dubai A12345", "DXB A 12345"),
+    ("Abu Dhabi 14 1234", "AUH 14 1234"),
+    ("A 12345", "UNK A 12345"),
+    ("SHJ-3-555", "SHJ 3 555"),
+])
+def test_parse_key(text, key):
+    assert parse_key(text).key == key
+
+
+# ----------------------------------------------------------------- learning
+def test_align_and_confusion_learning():
+    assert ("8", "B") in align("8I2345", "B12345")
+    cm = ConfusionModel()
+    before = cm.sub_cost("8", "B")
+    for _ in range(5):
+        cm.learn("8I2345", "B12345")
+    assert cm.sub_cost("8", "B") < before
+    assert cm.distance("8I2345", "B12345") < 1.0
+
+
+def test_known_plate_fuzzy_match_and_ambiguity():
+    k = Knowledge(max_distance=1.0)
+    k.add_known(KnownPlate(Plate("A", "12345", "DXB"), "My car", "user"))
+    m = k.match_known("A12346")  # one wrong digit
+    assert m and m.known.name == "My car" and m.via == "fuzzy"
+    assert k.match_known("Q98765") is None
+    # Two plates one character apart: refuse to guess.
+    k.add_known(KnownPlate(Plate("A", "12348", "DXB"), "Other", "user"))  # 6~5 and 6~8
+    assert k.match_known("A12346") is None
+    assert k.match_known("A12345").via == "exact"
+
+
+def test_emirate_classifier_learns_colours():
+    rng = np.random.default_rng(0)
+
+    def plate(top_bgr):
+        img = np.full((40, 160, 3), 245, np.uint8)
+        img[:10] = top_bgr  # coloured top band
+        img = img.astype(np.int16) + rng.integers(-8, 8, img.shape)
+        return np.clip(img, 0, 255).astype(np.uint8)
+
+    clf = EmirateClassifier(k=5)
+    for _ in range(6):
+        clf.add(plate_features(plate((0, 120, 255))), "SHJ")       # orange band
+        clf.add(plate_features(plate((40, 40, 200))), "AUH")       # red-ish band
+        clf.add(plate_features(plate((245, 245, 245))), "DXB")     # plain
+    # Numeric code 3 -> AUH or SHJ: visual decides.
+    em, conf = clf.predict(plate_features(plate((0, 120, 255))), {"AUH", "SHJ"})
+    assert em == "SHJ" and conf > 0.6
+    em, _ = clf.predict(plate_features(plate((40, 40, 200))), {"AUH", "SHJ"})
+    assert em == "AUH"
+    # Two-letter code is only ever Dubai.
+    assert clf.predict(None, {"DXB"}) == ("DXB", 1.0)
+
+
+# ----------------------------------------------------------------- pipeline
+class StubRecognizer:
+    model_name = "stub"
+
+    def __init__(self):
+        self.queue = []
+
+    def recognize(self, image, roi=None, roi_is_plate=False):
+        item = self.queue.pop(0)
+        text, conf = item[:2]
+        region, rconf = item[2:] if len(item) > 2 else (None, 0.0)
+        crop = np.full((40, 160, 3), 240, np.uint8)
+        return [RawRead(text, conf, [conf] * len(text), 0.9, crop, crop, region, rconf)]
+
+
+@pytest.fixture
+def pipeline(tmp_path):
+    settings = Settings(raw=dict(DEFAULTS, min_frame_interval=0), data_dir=tmp_path)
+    storage = Storage(tmp_path)
+    knowledge = Knowledge()
+    clf = EmirateClassifier()
+    storage.load_into(knowledge, clf, [{"plate": "DXB A 12345", "name": "My car"}])
+    rec = StubRecognizer()
+    proc = Processor(settings, storage, knowledge, clf, rec)
+    published = []
+    proc.publishers.append(lambda result, crop: published.append(result))
+    return proc, rec, published
+
+
+IMG = np.zeros((720, 1280, 3), np.uint8)
+
+
+def test_known_plate_published_on_first_frame(pipeline):
+    proc, rec, published = pipeline
+    rec.queue = [("A12346", 0.8)]  # noisy read of the registered plate
+    proc.add_image("ev1", "gate", "car", IMG, (100, 100, 500, 400))
+    assert len(published) == 1
+    r = published[0]
+    assert (r["emirate"], r["code"], r["number"]) == ("DXB", "A", "12345")
+    assert r["known"] and r["name"] == "My car" and r["match"] == "fuzzy"
+
+
+def test_unknown_plate_needs_votes_then_learns(pipeline):
+    proc, rec, published = pipeline
+    rec.queue = [("C55I23", 0.7), ("C55123", 0.8), ("C55123", 0.85)]
+    for _ in range(3):
+        proc.add_image("ev2", "gate", "car", IMG, (100, 100, 500, 400))
+    assert len(published) == 1
+    r = published[0]
+    assert (r["code"], r["number"], r["known"], r["seen_before"]) == ("C", "55123", False, False)
+    proc.end_event("ev2")
+
+    # User fixes the emirate in the UI -> becomes a learned plate + emirate sample.
+    proc.correct(r["read_id"], Plate("C", "55123", "AJM"))
+    assert proc.storage.get_read(r["read_id"])["status"] == "corrected"
+    assert proc.classifier.counts() == {"AJM": 1}
+
+    # Next visit: a misread snaps to the learned plate with the right emirate.
+    rec.queue = [("C55128", 0.8)]
+    proc.add_image("ev3", "gate", "car", IMG, (100, 100, 500, 400))
+    r2 = published[-1]
+    assert (r2["emirate"], r2["number"], r2["seen_before"], r2["known"]) == ("AJM", "55123", True, False)
+
+
+def test_correction_creates_alias_for_exact_misread(pipeline):
+    proc, rec, published = pipeline
+    rec.queue = [("X9Z77", 0.9)] * 3
+    for _ in range(3):
+        proc.add_image("ev4", "drive", "car", IMG)
+    proc.end_event("ev4")
+    read_id = published[-1]["read_id"]
+    proc.correct(read_id, Plate("K", "9277", "RAK"), remember=True, name="Visitor")
+    assert proc.knowledge.lookup_alias("X9Z77") == Plate("K", "9277", "RAK")
+    rec.queue = [("X9Z77", 0.9)]
+    proc.add_image("ev5", "drive", "car", IMG)
+    r = published[-1]
+    assert (r["key"], r["known"], r["name"]) == ("RAK K 9277", True, "Visitor")
+
+
+def test_custom_model_emirate_is_used_within_grammar(pipeline):
+    proc, rec, published = pipeline
+    # Numeric code 3 -> AUH or SHJ; the custom model says SHJ on every frame.
+    rec.queue = [("377120", 0.9, "SHJ", 0.9)] * 3
+    for _ in range(3):
+        proc.add_image("ev10", "gate", "car", IMG)
+    r = published[-1]
+    assert (r["key"], r["emirate_source"]) == ("SHJ 3 77120", "ocr-model")
+    # A model emirate the grammar rules out (letter code can't be Sharjah) is ignored.
+    rec.queue = [("A55555", 0.9, "SHJ", 0.95)] * 3
+    for _ in range(3):
+        proc.add_image("ev11", "gate", "car", IMG)
+    assert published[-1]["emirate"] != "SHJ"
+
+
+def test_frigate_text_contributes(pipeline):
+    proc, rec, published = pipeline
+    proc.add_frigate_text("ev6", "gate", "car", "A 12345", 0.9)
+    assert published and published[-1]["ocr_source"] == "frigate"
+
+
+def test_low_confidence_kept_for_review_not_published(pipeline):
+    proc, rec, published = pipeline
+    rec.queue = [("Q7", 0.2)]
+    proc.add_image("ev7", "gate", "car", IMG)
+    proc.end_event("ev7")
+    assert not published
+    rows = proc.storage.list_reads(status="review")
+    assert rows and rows[0]["event_id"] == "ev7"
+
+
+def test_state_survives_restart(pipeline, tmp_path):
+    proc, rec, published = pipeline
+    rec.queue = [("X9Z77", 0.9)] * 3
+    for _ in range(3):
+        proc.add_image("ev8", "drive", "car", IMG)
+    proc.end_event("ev8")
+    proc.correct(published[-1]["read_id"], Plate("K", "9277", "RAK"))
+    k2, c2 = Knowledge(), EmirateClassifier()
+    Storage(tmp_path).load_into(k2, c2, [])
+    assert k2.lookup_alias("X9Z77").key == "RAK K 9277"
+    assert c2.counts() == {"RAK": 1}
+    assert k2.confusion.totals
+
+
+# ---------------------------------------------------------------------- web
+async def test_web_api(pipeline, aiohttp_client):
+    from app.web import build_app
+
+    proc, rec, published = pipeline
+
+    async def run_in_thread(fn, *a):
+        return fn(*a)
+
+    client = await aiohttp_client(build_app(proc, run_in_thread))
+    rec.queue = [("D4321", 0.9)] * 3
+    for _ in range(3):
+        proc.add_image("ev9", "gate", "car", IMG)
+    proc.end_event("ev9")
+    rows = await (await client.get("/api/reads?status=review")).json()
+    assert rows[0]["display"].endswith("D 4321")
+    rid = rows[0]["id"]
+    assert (await client.get(f"/api/reads/{rid}/plate.jpg")).status == 200
+    resp = await client.post(f"/api/reads/{rid}/correct",
+                             json={"emirate": "FUJ", "code": "D", "number": "4321"})
+    assert (await resp.json())["status"] == "corrected"
+    bad = await client.post(f"/api/reads/{rid}/correct", json={"code": "D", "number": "0123"})
+    assert bad.status == 400
+    assert (await client.post("/api/known", json={"plate": "AUH 5 777", "name": "Guest"})).status == 200
+    known = await (await client.get("/api/known")).json()
+    assert {k["key"] for k in known} >= {"AUH 5 777", "DXB A 12345", "FUJ D 4321"}
+    learning = await (await client.get("/api/learning")).json()
+    assert learning["reviewed"] == 1 and learning["emirate_samples"] == {"FUJ": 1}
+    zipped = await client.get("/api/dataset.zip")
+    assert zipped.status == 200 and len(await zipped.read()) > 100
+    html = await client.get("/")
+    assert "UAE Plate Recognition" in await html.text()

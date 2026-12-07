@@ -1,0 +1,6 @@
+fast-alpr[onnx]==0.4.0
+fast-plate-ocr==1.1.0
+aiohttp>=3.10,<4
+paho-mqtt==2.2.0
+numpy>=1.26
+opencv-python-headless>=4.9

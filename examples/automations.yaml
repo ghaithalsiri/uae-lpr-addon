@@ -1,0 +1,37 @@
+# Open the gate for a registered (trusted) plate seen by the gate camera.
+- alias: "Gate - open for known plate"
+  mode: single
+  triggers:
+    - trigger: state
+      entity_id: event.uae_lpr_plate
+  conditions:
+    - condition: template
+      value_template: >
+        {{ trigger.to_state.attributes.event_type == 'known_plate'
+           and trigger.to_state.attributes.camera == 'gate' }}
+  actions:
+    - action: cover.open_cover
+      target:
+        entity_id: cover.main_gate
+    - action: notify.mobile_app_my_phone
+      data:
+        title: "Gate opened"
+        message: "{{ trigger.to_state.attributes.name }} ({{ trigger.to_state.attributes.display }})"
+
+# Notify about an unknown car, with the plate crop.
+- alias: "Driveway - unknown plate"
+  triggers:
+    - trigger: state
+      entity_id: event.uae_lpr_plate
+  conditions:
+    - condition: template
+      value_template: "{{ trigger.to_state.attributes.event_type == 'unknown_plate' }}"
+  actions:
+    - action: notify.mobile_app_my_phone
+      data:
+        title: "Unknown car at {{ trigger.to_state.attributes.camera }}"
+        message: >
+          {{ trigger.to_state.attributes.display }}
+          ({{ (trigger.to_state.attributes.confidence * 100) | round }}%)
+        data:
+          image: "/api/image_proxy/image.uae_lpr_last_plate_image"

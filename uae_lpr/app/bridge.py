@@ -1,0 +1,300 @@
+"""MQTT bridge: Frigate events in, Home Assistant entities/events out."""
+
+from __future__ import annotations
+
+import json
+import logging
+import queue
+import threading
+import time
+import urllib.error
+import urllib.request
+
+import cv2
+import numpy as np
+import paho.mqtt.client as mqtt
+
+from .processor import Processor
+
+log = logging.getLogger(__name__)
+DEVICE = {
+    "identifiers": ["uae_lpr"],
+    "name": "UAE Plate Recognition",
+    "manufacturer": "UAE LPR add-on",
+    "model": "Frigate UAE LPR",
+}
+
+
+def _slug(text: str) -> str:
+    return "".join(c if c.isalnum() else "_" for c in text.lower()).strip("_")
+
+
+class FrigateClient:
+    def __init__(self, base_url: str) -> None:
+        self.base = base_url
+
+    def _get(self, path: str, timeout: float = 8.0) -> bytes:
+        with urllib.request.urlopen(self.base + path, timeout=timeout) as resp:
+            return resp.read()
+
+    def image(self, camera: str, event_id: str, source: str) -> np.ndarray | None:
+        paths = []
+        if source == "snapshot":
+            paths.append(f"/api/events/{event_id}/snapshot.jpg?bbox=0&crop=0&timestamp=0&quality=100")
+        paths.append(f"/api/{camera}/latest.jpg?quality=100")
+        for path in paths:
+            try:
+                data = self._get(path)
+                img = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
+                if img is not None:
+                    return img
+            except (urllib.error.URLError, TimeoutError, OSError) as exc:
+                log.debug("Frigate fetch %s failed: %s", path, exc)
+        return None
+
+    def set_sub_label(self, event_id: str, label: str, score: float) -> None:
+        body = json.dumps({"subLabel": label[:100], "subLabelScore": round(min(score, 1.0), 2)}).encode()
+        req = urllib.request.Request(
+            f"{self.base}/api/events/{event_id}/sub_label", data=body,
+            headers={"Content-Type": "application/json"}, method="POST")
+        try:
+            urllib.request.urlopen(req, timeout=5).read()
+        except Exception as exc:  # noqa: BLE001
+            log.debug("Setting Frigate sub label failed: %s", exc)
+
+
+class Bridge:
+    def __init__(self, settings, processor: Processor, mqtt_conf: dict) -> None:
+        self.s = settings
+        self.p = processor
+        self.frigate = FrigateClient(settings.frigate_url)
+        self.prefix = settings.mqtt_topic_prefix
+        self.fprefix = settings.frigate_topic_prefix
+        self.cameras = set(settings.cameras or [])
+        self.labels = set(settings.labels or [])
+        self.jobs: queue.Queue = queue.Queue(maxsize=32)
+        self._announced: set[str] = set()
+        self.connected = False
+
+        self.client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="uae_lpr_addon")
+        if mqtt_conf.get("username"):
+            self.client.username_pw_set(mqtt_conf["username"], mqtt_conf.get("password"))
+        self.client.will_set(f"{self.prefix}/status", "offline", retain=True)
+        self.client.on_connect = self._on_connect
+        self.client.on_disconnect = self._on_disconnect
+        self.client.on_message = self._on_message
+        self.mqtt_conf = mqtt_conf
+        processor.publishers.append(self.publish_result)
+
+    # ------------------------------------------------------------ lifecycle
+    def start(self) -> None:
+        self.client.reconnect_delay_set(1, 30)
+        self.client.connect_async(self.mqtt_conf["host"], int(self.mqtt_conf["port"]), keepalive=30)
+        self.client.loop_start()
+        threading.Thread(target=self._worker, name="lpr-worker", daemon=True).start()
+        threading.Thread(target=self._sweeper, name="lpr-sweeper", daemon=True).start()
+
+    def stop(self) -> None:
+        try:
+            self.client.publish(f"{self.prefix}/status", "offline", retain=True)
+            self.client.loop_stop()
+            self.client.disconnect()
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _on_connect(self, client, userdata, flags, reason_code, properties=None):
+        if reason_code.is_failure:
+            log.error("MQTT connection refused: %s", reason_code)
+            return
+        self.connected = True
+        log.info("Connected to MQTT %s:%s", self.mqtt_conf["host"], self.mqtt_conf["port"])
+        client.subscribe(f"{self.fprefix}/events")
+        client.subscribe(f"{self.fprefix}/tracked_object_update")
+        client.subscribe("homeassistant/status")
+        client.publish(f"{self.prefix}/status", "online", retain=True)
+        self._announced.clear()
+        self._announce_global()
+        for cam in self.cameras:
+            self._announce_camera(cam)
+
+    def _on_disconnect(self, client, userdata, flags, reason_code, properties=None):
+        self.connected = False
+        log.warning("MQTT disconnected (%s), reconnecting", reason_code)
+
+    # --------------------------------------------------------------- inbound
+    def _on_message(self, client, userdata, msg):
+        try:
+            if msg.topic == "homeassistant/status":
+                if msg.payload == b"online":  # HA restarted: re-announce entities
+                    self._announced.clear()
+                    self._announce_global()
+                    for cam in self.cameras:
+                        self._announce_camera(cam)
+                return
+            payload = json.loads(msg.payload)
+            if msg.topic.endswith("/tracked_object_update"):
+                self._on_tracked_update(payload)
+            else:
+                self._on_event(payload)
+        except Exception:  # noqa: BLE001
+            log.exception("Bad message on %s", msg.topic)
+
+    def _accept(self, after: dict) -> bool:
+        if self.cameras and after.get("camera") not in self.cameras:
+            return False
+        if self.labels and after.get("label") not in self.labels:
+            return False
+        return not after.get("false_positive", False)
+
+    def _on_event(self, payload: dict) -> None:
+        kind = payload.get("type")
+        after = payload.get("after") or {}
+        if not self._accept(after):
+            return
+        event_id, camera, label = after["id"], after["camera"], after["label"]
+        # Frigate 0.16+ native LPR text: feed it into the vote.
+        if self.s.use_frigate_lpr_text:
+            text = after.get("recognized_license_plate")
+            if text:
+                score = float(after.get("recognized_license_plate_score") or 0.8)
+                self.p.add_frigate_text(event_id, camera, label, text, score)
+        if kind == "end":
+            self._enqueue(("end", event_id))
+            return
+        # Parked cars: a few frames are enough.
+        if after.get("stationary") and self.p.frames_done(event_id) >= 3:
+            return
+        if not self.p.wants_frame(event_id):
+            return
+        roi, roi_is_plate = None, False
+        if label == "license_plate":
+            roi, roi_is_plate = after.get("box"), True
+        else:
+            for attr in after.get("current_attributes") or []:
+                if attr.get("label") == "license_plate" and attr.get("box"):
+                    roi, roi_is_plate = attr["box"], True
+                    break
+            else:
+                roi = after.get("box")
+        self._enqueue(("frame", event_id, camera, label, roi, roi_is_plate))
+
+    def _on_tracked_update(self, payload: dict) -> None:
+        if payload.get("type") != "lpr" or not self.s.use_frigate_lpr_text:
+            return
+        camera = payload.get("camera", "")
+        if self.cameras and camera not in self.cameras:
+            return
+        text = payload.get("plate") or payload.get("name")
+        if text and payload.get("id"):
+            self.p.add_frigate_text(payload["id"], camera, "car", text,
+                                    float(payload.get("score") or 0.8))
+
+    def _enqueue(self, job) -> None:
+        try:
+            self.jobs.put_nowait(job)
+        except queue.Full:
+            if job[0] == "end":
+                self.jobs.put(job)  # never lose an end
+            else:
+                log.debug("Worker busy, dropping frame for %s", job[1])
+
+    def _worker(self) -> None:
+        while True:
+            job = self.jobs.get()
+            try:
+                if job[0] == "end":
+                    self.p.end_event(job[1])
+                    continue
+                _, event_id, camera, label, roi, roi_is_plate = job
+                if not self.p.wants_frame(event_id):
+                    continue
+                img = self.frigate.image(camera, event_id, self.s.image_source)
+                if img is None:
+                    log.warning("Could not fetch an image for %s from %s", camera, self.s.frigate_url)
+                    continue
+                self.p.add_image(event_id, camera, label, img, roi, roi_is_plate)
+            except Exception:  # noqa: BLE001
+                log.exception("Processing job %s failed", job[:2])
+
+    def _sweeper(self) -> None:
+        last_purge = 0.0
+        while True:
+            time.sleep(15)
+            try:
+                self.p.sweep()
+                if time.time() - last_purge > 6 * 3600:
+                    last_purge = time.time()
+                    removed = self.p.storage.purge(int(self.s.keep_days))
+                    if removed:
+                        log.info("Purged %d old unverified reads", removed)
+            except Exception:  # noqa: BLE001
+                log.exception("Sweeper failed")
+
+    # -------------------------------------------------------------- outbound
+    def _disc(self, component: str, object_id: str, config: dict) -> None:
+        config = {
+            "unique_id": f"uae_lpr_{object_id}",
+            "object_id": f"uae_lpr_{object_id}",
+            "availability_topic": f"{self.prefix}/status",
+            "device": DEVICE,
+            **config,
+        }
+        self.client.publish(f"homeassistant/{component}/uae_lpr/{object_id}/config",
+                            json.dumps(config), retain=True)
+
+    def _announce_global(self) -> None:
+        self._disc("sensor", "last_plate", {
+            "name": "Last plate",
+            "icon": "mdi:car-search",
+            "state_topic": f"{self.prefix}/last/state",
+            "value_template": "{{ value_json.display }}",
+            "json_attributes_topic": f"{self.prefix}/last/state",
+        })
+        self._disc("image", "last_plate_image", {
+            "name": "Last plate image",
+            "image_topic": f"{self.prefix}/last/image",
+            "content_type": "image/jpeg",
+        })
+        self._disc("event", "plate", {
+            "name": "Plate detected",
+            "icon": "mdi:car-info",
+            "state_topic": f"{self.prefix}/event",
+            "event_types": ["known_plate", "seen_before", "unknown_plate"],
+        })
+
+    def _announce_camera(self, camera: str) -> None:
+        if camera in self._announced:
+            return
+        self._announced.add(camera)
+        slug = _slug(camera)
+        self._disc("sensor", f"{slug}_plate", {
+            "name": f"{camera} plate",
+            "icon": "mdi:car-search",
+            "state_topic": f"{self.prefix}/{camera}/state",
+            "value_template": "{{ value_json.display }}",
+            "json_attributes_topic": f"{self.prefix}/{camera}/state",
+        })
+        self._disc("image", f"{slug}_plate_image", {
+            "name": f"{camera} plate image",
+            "image_topic": f"{self.prefix}/{camera}/image",
+            "content_type": "image/jpeg",
+        })
+
+    def publish_result(self, result: dict, crop_jpeg: bytes | None) -> None:
+        camera = result["camera"]
+        self._announce_camera(camera)
+        body = json.dumps(result)
+        self.client.publish(f"{self.prefix}/{camera}/state", body, retain=True)
+        self.client.publish(f"{self.prefix}/last/state", body, retain=True)
+        self.client.publish(f"{self.prefix}/detection", body)
+        event_type = ("known_plate" if result["known"]
+                      else "seen_before" if result["seen_before"] else "unknown_plate")
+        self.client.publish(f"{self.prefix}/event", json.dumps({"event_type": event_type, **result}))
+        if crop_jpeg:
+            self.client.publish(f"{self.prefix}/{camera}/image", crop_jpeg, retain=True)
+            self.client.publish(f"{self.prefix}/last/image", crop_jpeg, retain=True)
+        if self.s.set_frigate_sub_label and result.get("event_id"):
+            label = result["name"] or result["display"]
+            threading.Thread(target=self.frigate.set_sub_label,
+                             args=(result["event_id"], label, result["confidence"]),
+                             daemon=True).start()

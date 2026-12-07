@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UAE Plate Recognition</title>
+<style>
+  :root {
+    --bg: #f4f5f7; --card: #fff; --text: #1c1f24; --muted: #687080; --line: #e2e5ea;
+    --accent: #00732f; --danger: #c62828; --warn: #b26a00; --chip: #eef1f4;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #111418; --card: #1b1f25; --text: #e8eaed; --muted: #98a1ad; --line: #2c323a; --chip: #262b33; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); }
+  header { display: flex; align-items: center; gap: 16px; padding: 12px 20px; background: var(--card); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  header h1 { font-size: 17px; margin: 0; font-weight: 600; }
+  nav { display: flex; gap: 4px; flex-wrap: wrap; }
+  nav button { border: 0; background: none; color: var(--muted); padding: 8px 12px; border-radius: 8px; font: inherit; cursor: pointer; }
+  nav button.active { background: var(--chip); color: var(--text); font-weight: 600; }
+  main { padding: 20px; max-width: 1200px; margin: 0 auto; }
+  .toolbar { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; align-items: center; }
+  input, select, button.btn { font: inherit; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--text); }
+  button.btn { cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.danger { color: var(--danger); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 14px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+  .imgs { display: flex; gap: 8px; align-items: center; min-height: 60px; overflow: hidden; }
+  .imgs img { border-radius: 6px; max-height: 90px; min-width: 0; flex: 0 1 auto; object-fit: contain; background: var(--chip); }
+  .imgs img.plate-img { max-width: 58%; }
+  .imgs img.vehicle { max-width: 38%; opacity: .9; }
+  .plate { display: inline-flex; align-items: stretch; border: 2px solid #222; border-radius: 6px; background: #fff; color: #111; font-weight: 700; letter-spacing: 1px; overflow: hidden; font-family: "DIN Alternate", "Arial Narrow", Arial, sans-serif; }
+  .plate .em { font-size: 10px; font-weight: 600; padding: 4px 6px; background: #f1f1f1; display: flex; align-items: center; letter-spacing: 0; }
+  .plate .code { padding: 4px 8px; font-size: 20px; }
+  .plate .num { padding: 4px 10px 4px 2px; font-size: 20px; }
+  .plate.AUH .code { background: #c62828; color: #fff; }
+  .plate.SHJ .em { background: #ef6c00; color: #fff; }
+  .meta { color: var(--muted); font-size: 12px; display: flex; gap: 10px; flex-wrap: wrap; }
+  .chip { background: var(--chip); padding: 2px 8px; border-radius: 99px; font-size: 12px; }
+  .chip.ok { color: var(--accent); } .chip.bad { color: var(--danger); } .chip.warn { color: var(--warn); }
+  .actions { display: flex; gap: 6px; flex-wrap: wrap; }
+  .edit { display: none; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .card.editing .edit { display: flex; } .card.editing .actions { display: none; }
+  .edit input.code { width: 60px; text-transform: uppercase; } .edit input.num { width: 90px; } .edit input.name { width: 130px; }
+  table { width: 100%; border-collapse: collapse; background: var(--card); border-radius: 12px; overflow: hidden; }
+  th, td { padding: 9px 12px; border-bottom: 1px solid var(--line); text-align: left; }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; margin-bottom: 18px; }
+  .stat { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
+  .stat b { font-size: 24px; display: block; }
+  .stat span { color: var(--muted); font-size: 12px; }
+  .empty { color: var(--muted); padding: 40px; text-align: center; }
+  h2 { font-size: 15px; margin: 22px 0 10px; }
+  .hint { color: var(--muted); font-size: 13px; max-width: 760px; }
+  #toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #222; color: #fff; padding: 9px 16px; border-radius: 8px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  #toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🇦🇪 UAE Plate Recognition</h1>
+  <nav id="tabs">
+    <button data-tab="review" class="active">Review</button>
+    <button data-tab="history">History</button>
+    <button data-tab="known">Plates</button>
+    <button data-tab="learning">Learning</button>
+    <button data-tab="test">Test image</button>
+  </nav>
+</header>
+<main id="view"></main>
+<div id="toast"></div>
+
+<script>
+const $ = (s, el = document) => el.querySelector(s);
+let EMIRATES = {};
+let tab = "review";
+
+const api = async (path, opts = {}) => {
+  const res = await fetch(path, opts);
+  if (!res.ok) throw new Error(await res.text());
+  return res.headers.get("content-type")?.includes("json") ? res.json() : res;
+};
+const post = (path, body) => api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+const toast = (msg) => { const t = $("#toast"); t.textContent = msg; t.classList.add("show"); setTimeout(() => t.classList.remove("show"), 2200); };
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const when = (ts) => new Date(ts * 1000).toLocaleString();
+const pct = (v) => v == null ? "–" : Math.round(v * 100) + "%";
+
+function plateHtml(em, code, num) {
+  const name = EMIRATES[em] || "?";
+  return `<span class="plate ${esc(em)}"><span class="em">${esc(name)}</span>${code ? `<span class="code">${esc(code)}</span>` : ""}<span class="num">${esc(num)}</span></span>`;
+}
+function emirateOptions(sel) {
+  return `<option value="UNK">Unknown</option>` + Object.entries(EMIRATES).map(([k, v]) => `<option value="${k}" ${k === sel ? "selected" : ""}>${v}</option>`).join("");
+}
+function statusChip(s) {
+  const cls = { confirmed: "ok", corrected: "warn", rejected: "bad" }[s] || "";
+  return `<span class="chip ${cls}">${s === "auto" ? "unreviewed" : s}</span>`;
+}
+
+function readCard(r) {
+  const el = document.createElement("div");
+  el.className = "card";
+  el.innerHTML = `
+    <div class="imgs">
+      ${r.has_crop ? `<img class="plate-img" src="api/reads/${r.id}/plate.jpg" alt="plate">` : ""}
+      ${r.has_vehicle ? `<img class="vehicle" src="api/reads/${r.id}/vehicle.jpg" alt="vehicle">` : ""}
+    </div>
+    <div>${plateHtml(r.emirate, r.code, r.number)} ${r.known_name ? `<b>· ${esc(r.known_name)}</b>` : ""}</div>
+    <div class="meta">
+      <span>${esc(r.camera || "upload")}</span><span>${when(r.ts)}</span>
+      <span title="vote confidence">conf ${pct(r.confidence)}</span>
+      <span title="raw OCR text">OCR “${esc(r.raw_text)}”</span>
+      ${r.match_via ? `<span class="chip ok">${esc(r.match_via)} match</span>` : ""}
+      ${statusChip(r.status)}
+    </div>
+    <div class="actions">
+      <button class="btn primary" data-a="confirm">✓ Correct</button>
+      <button class="btn" data-a="edit">✎ Fix</button>
+      <button class="btn danger" data-a="reject">✗ Not a plate</button>
+    </div>
+    <div class="edit">
+      <select class="em">${emirateOptions(r.emirate)}</select>
+      <input class="code" placeholder="Code" value="${esc(r.code)}">
+      <input class="num" placeholder="Number" value="${esc(r.number)}" inputmode="numeric">
+      <label><input type="checkbox" class="remember"> trusted</label>
+      <input class="name" placeholder="Name (optional)">
+      <button class="btn primary" data-a="save">Save</button>
+      <button class="btn" data-a="cancel">Cancel</button>
+    </div>`;
+  el.addEventListener("click", async (e) => {
+    const a = e.target.dataset.a;
+    if (!a) return;
+    try {
+      if (a === "edit") return el.classList.add("editing");
+      if (a === "cancel") return el.classList.remove("editing");
+      if (a === "confirm") { await post(`api/reads/${r.id}/confirm`); toast("Confirmed. Learned from this read."); }
+      if (a === "reject") { await post(`api/reads/${r.id}/reject`); toast("Marked as not a plate"); }
+      if (a === "save") {
+        await post(`api/reads/${r.id}/correct`, {
+          emirate: $(".em", el).value, code: $(".code", el).value, number: $(".num", el).value,
+          remember: $(".remember", el).checked, name: $(".name", el).value,
+        });
+        toast("Saved. The recogniser learned this correction.");
+      }
+      if (tab === "review") el.remove(); else render();
+    } catch (err) { toast(err.message); }
+  });
+  return el;
+}
+
+async function renderReads(status) {
+  const v = $("#view");
+  v.innerHTML = `
+    <div class="toolbar">
+      <input id="q" placeholder="Search plate / name" value="${esc(window._q || "")}">
+      ${status === "review" ? `<span class="hint">Confirm or fix each read. Every answer teaches the recogniser: character confusions, emirate looks and recurring plates.</span>` :
+        `<select id="st"><option value="">All</option><option value="auto">Unreviewed</option><option value="confirmed">Confirmed</option><option value="corrected">Corrected</option><option value="rejected">Rejected</option></select>`}
+    </div><div class="grid" id="grid"></div>`;
+  const load = async () => {
+    const st = status === "review" ? "review" : ($("#st")?.value || "");
+    const q = $("#q").value; window._q = q;
+    const rows = await api(`api/reads?status=${st}&q=${encodeURIComponent(q)}&limit=120`);
+    const g = $("#grid"); g.innerHTML = "";
+    if (!rows.length) g.innerHTML = `<div class="empty">${status === "review" ? "Nothing to review. 🎉" : "No reads yet."}</div>`;
+    rows.forEach(r => g.appendChild(readCard(r)));
+  };
+  $("#q").addEventListener("input", () => { clearTimeout(window._t); window._t = setTimeout(load, 300); });
+  $("#st")?.addEventListener("change", load);
+  await load();
+}
+
+async function renderKnown() {
+  const rows = await api("api/known");
+  const v = $("#view");
+  v.innerHTML = `
+    <p class="hint"><b>Trusted</b> plates are ones you registered: they publish <code>known: true</code> (use these for gates and alerts).
+    <b>Learned</b> plates come from reads you verified: they help correct OCR spelling (<code>seen_before: true</code>) but are never trusted.</p>
+    <div class="toolbar">
+      <select id="kem">${emirateOptions("DXB")}</select>
+      <input id="kcode" placeholder="Code (A, 14…)" style="width:110px">
+      <input id="knum" placeholder="Number" style="width:110px">
+      <input id="kname" placeholder="Name, e.g. My car">
+      <button class="btn primary" id="kadd">Add trusted plate</button>
+    </div>
+    <table><thead><tr><th>Plate</th><th>Name</th><th>Type</th><th></th></tr></thead><tbody>
+    ${rows.map(r => `<tr><td>${plateHtml(r.emirate, r.code, r.number)}</td><td>${esc(r.name)}</td>
+      <td><span class="chip ${r.trusted ? "ok" : ""}">${r.trusted ? "trusted" : "learned"}</span></td>
+      <td><button class="btn danger" data-key="${esc(r.key)}">Remove</button></td></tr>`).join("") || `<tr><td colspan=4 class="empty">No plates yet</td></tr>`}
+    </tbody></table>`;
+  $("#kadd").onclick = async () => {
+    try {
+      await post("api/known", { emirate: $("#kem").value, code: $("#kcode").value, number: $("#knum").value, name: $("#kname").value });
+      toast("Plate added"); renderKnown();
+    } catch (e) { toast(e.message); }
+  };
+  v.querySelectorAll("button[data-key]").forEach(b => b.onclick = async () => {
+    await api(`api/known?key=${encodeURIComponent(b.dataset.key)}`, { method: "DELETE" }); renderKnown();
+  });
+}
+
+async function renderLearning() {
+  const s = await api("api/learning");
+  const st = s.reads_by_status || {};
+  const samples = Object.entries(s.emirate_samples || {});
+  $("#view").innerHTML = `
+    <div class="stats">
+      <div class="stat"><b>${pct(s.accuracy_last_100)}</b><span>accuracy, last 100 reviewed</span></div>
+      <div class="stat"><b>${pct(s.accuracy_all)}</b><span>accuracy, all reviewed</span></div>
+      <div class="stat"><b>${s.reviewed}</b><span>verified reads (training data)</span></div>
+      <div class="stat"><b>${st.auto || 0}</b><span>waiting for review</span></div>
+      <div class="stat"><b>${s.trusted_plates} / ${s.learned_plates}</b><span>trusted / learned plates</span></div>
+      <div class="stat"><b>${s.aliases}</b><span>learned misread → plate fixes</span></div>
+    </div>
+    <p class="hint">OCR model: <code>${esc(s.ocr_model)}</code></p>
+    <h2>Emirate recognition samples</h2>
+    <p class="hint">The emirate is learned from the look of plates you confirm. About 5 or more per emirate gives reliable results.</p>
+    <table><thead><tr><th>Emirate</th><th>Samples</th></tr></thead><tbody>
+      ${Object.entries(s.emirates).map(([k, n]) => `<tr><td>${n}</td><td>${(s.emirate_samples || {})[k] || 0}</td></tr>`).join("")}
+    </tbody></table>
+    <h2>Character confusions learned from your corrections</h2>
+    <table><thead><tr><th>OCR read</th><th>Actually was</th><th>Times</th></tr></thead><tbody>
+      ${s.top_confusions.map(c => `<tr><td><code>${esc(c.ocr)}</code></td><td><code>${esc(c.truth)}</code></td><td>${c.count}</td></tr>`).join("") || `<tr><td colspan=3 class="empty">None yet</td></tr>`}
+    </tbody></table>
+    <h2>Train a UAE-specific OCR model</h2>
+    <p class="hint">After a few hundred verified reads, download the dataset and fine-tune a custom OCR model with
+    <code>tools/train_uae_ocr.py</code> on a PC (a GPU helps). Then copy the resulting <code>.onnx</code> and <code>.yaml</code> to
+    <code>/share/uae_lpr/models/</code> and enable <code>custom_model</code> in the add-on options.</p>
+    <a class="btn" href="api/dataset.zip" style="text-decoration:none;display:inline-block">⬇ Download training dataset</a>`;
+}
+
+function renderTest() {
+  $("#view").innerHTML = `
+    <p class="hint">Upload a photo of a car or plate to see what the recogniser reads, without Frigate. Nothing is saved.</p>
+    <div class="toolbar"><input type="file" id="file" accept="image/*"></div><div class="grid" id="out"></div>`;
+  $("#file").onchange = async (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    const fd = new FormData(); fd.append("image", f);
+    $("#out").innerHTML = `<div class="empty">Reading…</div>`;
+    try {
+      const res = await api("api/test", { method: "POST", body: fd });
+      $("#out").innerHTML = res.length ? res.map(r => `<div class="card">
+        <div class="imgs">${r.crop ? `<img src="${r.crop}">` : ""}</div>
+        <div>${plateHtml(r.emirate, r.code, r.number)} ${r.name ? `<b>· ${esc(r.name)}</b>` : ""}</div>
+        <div class="meta"><span>OCR “${esc(r.raw)}”</span><span>conf ${pct(r.confidence)}</span><span>emirate via ${esc(r.emirate_source)}</span>
+        ${r.match ? `<span class="chip ok">${esc(r.match)} match</span>` : ""}</div>
+        <div class="meta">Candidates: ${r.candidates.map(c => `${esc(c.plate)} (${pct(c.score)}, ${c.emirates.join("/") || "?"})`).join(" · ")}</div>
+      </div>`).join("") : `<div class="empty">No plate found</div>`;
+    } catch (err) { $("#out").innerHTML = `<div class="empty">${esc(err.message)}</div>`; }
+  };
+}
+
+async function render() {
+  document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("active", b.dataset.tab === tab));
+  try {
+    if (tab === "review") await renderReads("review");
+    if (tab === "history") await renderReads("history");
+    if (tab === "known") await renderKnown();
+    if (tab === "learning") await renderLearning();
+    if (tab === "test") renderTest();
+  } catch (e) { $("#view").innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
+}
+$("#tabs").addEventListener("click", (e) => { if (e.target.dataset.tab) { tab = e.target.dataset.tab; render(); } });
+api("api/emirates").then(e => { EMIRATES = e; render(); });
+</script>
+</body>
+</html>

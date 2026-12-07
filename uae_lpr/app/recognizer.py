@@ -1,0 +1,203 @@
+"""Plate detection + OCR (ONNX, CPU friendly)."""
+
+from __future__ import annotations
+
+import logging
+import threading
+from dataclasses import dataclass
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+log = logging.getLogger(__name__)
+
+
+@dataclass
+class RawRead:
+    text: str
+    confidence: float  # mean per-character OCR probability
+    char_confidences: list[float]
+    detector_confidence: float
+    plate_bgr: np.ndarray  # padded plate crop (for UI / dataset / emirate features)
+    ocr_bgr: np.ndarray  # tight crop as fed to the OCR
+    region: str | None = None  # emirate, from a custom UAE model's region head
+    region_confidence: float = 0.0
+
+
+def _pad_box(box, shape, pad: float) -> tuple[int, int, int, int]:
+    x1, y1, x2, y2 = box
+    w, h = x2 - x1, y2 - y1
+    x1 = int(max(0, x1 - w * pad))
+    y1 = int(max(0, y1 - h * pad))
+    x2 = int(min(shape[1], x2 + w * pad))
+    y2 = int(min(shape[0], y2 + h * pad))
+    return x1, y1, x2, y2
+
+
+def encode_jpeg(img: np.ndarray, quality: int = 90, max_width: int | None = None) -> bytes:
+    if max_width and img.shape[1] > max_width:
+        scale = max_width / img.shape[1]
+        img = cv2.resize(img, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+    ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, quality])
+    return buf.tobytes() if ok else b""
+
+
+class Recognizer:
+    def __init__(self, ocr_model: str, detector_model: str, detector_threshold: float,
+                 custom_model_dir: str | None = None) -> None:
+        from fast_alpr import ALPR  # heavy import, keep lazy for tests
+
+        kwargs: dict = {
+            "detector_model": detector_model,
+            "detector_conf_thresh": detector_threshold,
+            "ocr_device": "cpu",
+        }
+        self.model_name = ocr_model
+        if custom_model_dir:
+            onnx = sorted(Path(custom_model_dir).glob("*.onnx"))
+            yaml = sorted(Path(custom_model_dir).glob("*.yaml"))
+            if onnx and yaml:
+                kwargs.update(ocr_model=None, ocr_model_path=str(onnx[-1]),
+                              ocr_config_path=str(yaml[-1]))
+                self.model_name = f"custom:{onnx[-1].name}"
+            else:
+                log.warning("custom_model enabled but no .onnx + .yaml found in %s; "
+                            "using %s", custom_model_dir, ocr_model)
+        kwargs.setdefault("ocr_model", ocr_model)
+        log.info("Loading detector %s and OCR %s", detector_model, self.model_name)
+        self.alpr = ALPR(**kwargs)
+        self._last_number = ""
+        self._lock = threading.Lock()  # ONNX sessions are fine, but keep CPU use bounded
+
+    def _ocr(self, crop: np.ndarray, left_context: np.ndarray | None = None
+             ) -> tuple[str, float, list[float], str | None, float] | None:
+        if crop.size == 0 or crop.shape[0] < 8 or crop.shape[1] < 16:
+            return None
+        res = self.alpr.ocr.predict(crop)
+        if res is None or not res.text:
+            return None
+        confs = res.confidence if isinstance(res.confidence, list) else [float(res.confidence)]
+        confs = [float(c) for c in confs[: len(res.text)]] or [0.0]
+        text = res.text
+        if text.isdigit() and len(text) <= 5:
+            self._last_number = text
+            code = self._reread_code_box(crop, left_context)
+            if code:
+                text = code[0] + text
+                confs = code[1] + confs
+        return text, float(np.mean(confs)), confs, res.region, float(res.region_confidence or 0.0)
+
+    @staticmethod
+    def _binarize(img: np.ndarray) -> np.ndarray:
+        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+        _, bw = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+        return 255 - bw if bw.mean() < 128 else bw  # always dark text on light
+
+    @staticmethod
+    def _saturated_run(img: np.ndarray, from_right: bool) -> tuple[int, int] | None:
+        """Column span of a strongly coloured box at the left edge of ``img``
+        (or touching its right edge when ``from_right``)."""
+        sat = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)[..., 1].mean(axis=0)
+        hot = sat > 70
+        w = len(hot)
+        if from_right:
+            idx = np.where(hot[::-1][: max(3, w // 4)])[0]
+            if not len(idx):
+                return None
+            stop = w - idx[0]
+            start = stop
+            while start > 0 and hot[start - 1]:
+                start -= 1
+            return start, stop
+        idx = np.where(hot[: max(3, int(w * 0.15))])[0]
+        if not len(idx):
+            return None
+        start = int(idx[0])
+        stop = start
+        while stop < w and hot[stop]:
+            stop += 1
+        return start, stop
+
+    def _reread_code_box(self, crop: np.ndarray, left_context: np.ndarray | None
+                         ) -> tuple[str, list[float]] | None:
+        """Abu Dhabi/Sharjah category numbers sit in a coloured box (often white on
+        red) that generic OCR models skip and the plate detector often leaves
+        out. Rebuild the plate as dark-on-light text (code box + number) and
+        OCR it again; accept the result only if it adds a 1-2 digit prefix."""
+        h, w = crop.shape[:2]
+        if w < 2 * h:  # square two-row plates: code is above the number, already read
+            return None
+        composite = None
+        run = self._saturated_run(crop, from_right=False)
+        if run and run[1] - run[0] >= 0.08 * w and run[1] < 0.5 * w:
+            composite = np.hstack([self._binarize(crop[:, : run[1]]),
+                                   self._binarize(crop[:, run[1]:])])
+        elif left_context is not None and left_context.shape[1] >= 8:
+            run = self._saturated_run(left_context, from_right=True)
+            if run and run[1] - run[0] >= 0.4 * h:
+                composite = np.hstack([self._binarize(left_context[:, run[0]: run[1]]),
+                                       self._binarize(crop)])
+        if composite is None:
+            return None
+        before = self._last_number
+        res = self.alpr.ocr.predict(cv2.cvtColor(composite, cv2.COLOR_GRAY2BGR))
+        if res is None or not res.text.isdigit():
+            return None
+        confs = res.confidence if isinstance(res.confidence, list) else [float(res.confidence)]
+        confs = [float(c) for c in confs[: len(res.text)]]
+        extra = len(res.text) - len(before)
+        if extra not in (1, 2) or not res.text.endswith(before) or res.text.startswith("0"):
+            return None
+        if float(np.mean(confs[:extra])) < 0.6:
+            return None
+        return res.text[:extra], confs[:extra]
+
+    def recognize(self, image: np.ndarray, roi=None, roi_is_plate: bool = False,
+                  vehicle_pad: float = 0.1) -> list[RawRead]:
+        """Read every plate in ``image``.
+
+        ``roi`` is an (x1, y1, x2, y2) box in image pixels: the vehicle box from
+        Frigate, or the plate box itself when ``roi_is_plate`` is true.
+        """
+        with self._lock:
+            return self._recognize(image, roi, roi_is_plate, vehicle_pad)
+
+    def _recognize(self, image, roi, roi_is_plate, vehicle_pad) -> list[RawRead]:
+        if roi_is_plate and roi is not None:
+            x1, y1, x2, y2 = _pad_box(roi, image.shape, 0.05)
+            tight = image[y1:y2, x1:x2]
+            if tight.shape[1] < 160:  # small plate: upscale helps the OCR
+                scale = 160 / max(1, tight.shape[1])
+                tight = cv2.resize(tight, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
+            r = self._ocr(tight)
+            if r:
+                px1, py1, px2, py2 = _pad_box(roi, image.shape, 0.2)
+                return [RawRead(r[0], r[1], r[2], 1.0, image[py1:py2, px1:px2].copy(), tight,
+                                r[3], r[4])]
+            return []
+
+        ox, oy, region = 0, 0, image
+        if roi is not None:
+            ox, oy, x2, y2 = _pad_box(roi, image.shape, vehicle_pad)
+            region = image[oy:y2, ox:x2]
+        if region.size == 0:
+            return []
+        scale = 1.0
+        if region.shape[1] < 640:  # the detector works at 384-640px
+            scale = 640 / region.shape[1]
+            region = cv2.resize(region, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
+        out: list[RawRead] = []
+        for det in self.alpr.detector.predict(region):
+            b = det.bounding_box
+            box = (b.x1, b.y1, b.x2, b.y2)
+            tx1, ty1, tx2, ty2 = _pad_box(box, region.shape, 0.0)
+            tight = region[ty1:ty2, tx1:tx2]
+            left = region[ty1:ty2, max(0, tx1 - int(1.1 * (ty2 - ty1))):tx1]
+            r = self._ocr(tight, left)
+            if not r:
+                continue
+            px1, py1, px2, py2 = _pad_box(box, region.shape, 0.2)
+            out.append(RawRead(r[0], r[1], r[2], float(det.confidence),
+                               region[py1:py2, px1:px2].copy(), tight.copy(), r[3], r[4]))
+        return out

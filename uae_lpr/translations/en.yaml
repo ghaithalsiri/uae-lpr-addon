@@ -1,0 +1,67 @@
+configuration:
+  frigate_url:
+    name: Frigate URL
+    description: Base URL of Frigate's API. Official add-on is http://ccab4aaf-frigate:5000 (full-access variant http://ccab4aaf-frigate-fa:5000).
+  frigate_topic_prefix:
+    name: Frigate MQTT topic prefix
+    description: The `mqtt.topic_prefix` in your Frigate config (default "frigate").
+  cameras:
+    name: Cameras
+    description: Frigate camera names to process. Empty = all cameras.
+  labels:
+    name: Object labels
+    description: Frigate labels that can carry a plate. "license_plate" is used for dedicated LPR cameras.
+  image_source:
+    name: Image source
+    description: "latest = a fresh frame per update (more frames to vote on); snapshot = Frigate's best snapshot (needs snapshots enabled)."
+  max_frames_per_event:
+    name: Max frames per vehicle
+    description: How many frames to analyse for one tracked vehicle.
+  min_frame_interval:
+    name: Min seconds between frames
+  use_frigate_lpr_text:
+    name: Use Frigate's own LPR text
+    description: Feed plates read by Frigate's built-in LPR into the vote as extra evidence.
+  set_frigate_sub_label:
+    name: Write result to Frigate sub label
+  min_confidence:
+    name: Minimum confidence
+    description: Reads below this are kept for review but not published (known-plate matches are always published).
+  publish_unknown_plates:
+    name: Publish unknown plates
+  known_plate_max_distance:
+    name: Known plate tolerance
+    description: Max weighted edit distance to snap a noisy read onto a registered plate. 1.0 ≈ one wrong character.
+  default_emirate:
+    name: Default emirate
+    description: Used when the emirate cannot be determined (e.g. DXB if most cars you see are from Dubai).
+  auto_learn:
+    name: Self-training
+    description: Learn emirate appearance automatically from confident known-plate matches.
+  ocr_model:
+    name: OCR model
+    description: cct-s is more accurate, cct-xs is faster (good for Raspberry Pi).
+  detector_threshold:
+    name: Plate detector threshold
+  custom_model:
+    name: Use custom UAE OCR model
+    description: Load a fine-tuned .onnx + .yaml from /share/uae_lpr/models/ (see the Learning tab).
+  known_plates:
+    name: Known plates
+    description: 'Trusted plates, e.g. plate: "DXB A 12345", name: "My car". You can also add them in the web UI.'
+  keep_days:
+    name: Keep unverified reads (days)
+    description: Verified reads are kept forever, as training data.
+  mqtt_host:
+    name: MQTT host (optional)
+    description: Leave empty to use the Mosquitto add-on automatically.
+  mqtt_port:
+    name: MQTT port
+  mqtt_username:
+    name: MQTT username
+  mqtt_password:
+    name: MQTT password
+  mqtt_topic_prefix:
+    name: MQTT topic prefix
+  log_level:
+    name: Log level

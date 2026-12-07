@@ -1,0 +1,20 @@
+# For Home Assistant Container / Core (no Supervisor add-ons).
+# Review UI: http://<host>:8099
+services:
+  uae-lpr:
+    build: ./uae_lpr
+    restart: unless-stopped
+    ports:
+      - "8099:8099"
+    volumes:
+      - ./data:/data            # database, crops, options.json (optional)
+      - ./share:/share/uae_lpr  # custom models in ./share/models
+    environment:
+      UAE_LPR_FRIGATE_URL: http://frigate:5000
+      UAE_LPR_MQTT_HOST: mosquitto
+      UAE_LPR_MQTT_PORT: "1883"
+      # UAE_LPR_MQTT_USERNAME: user
+      # UAE_LPR_MQTT_PASSWORD: pass
+      # UAE_LPR_CAMERAS: gate,driveway
+      # UAE_LPR_DEFAULT_EMIRATE: DXB
+      # UAE_LPR_KNOWN_PLATES: '[{"plate": "DXB A 12345", "name": "My car"}]'

@@ -1,0 +1,109 @@
+# UAE Plate Recognition
+
+Reads UAE licence plates from your Frigate cameras and returns the **emirate**, **category
+code** and **number** (for example `Dubai A 12345` or `Abu Dhabi 14 52731`). It gets
+better the more you use it.
+
+## How it works
+
+```
+Frigate (MQTT events) ──► frame from Frigate API ──► plate detector + OCR (ONNX, CPU)
+                                                         │
+          Frigate's own LPR text (optional) ─────────────┤
+                                                         ▼
+             UAE plate grammar ─► known/learned plate matching ─► multi-frame vote
+                                                         │
+                         emirate: format rules + visual kNN (+ custom model)
+                                                         ▼
+       Home Assistant entities / events (MQTT)  •  Frigate sub label  •  review UI
+```
+
+* **UAE grammar.** Raw OCR such as `8I2345` or `1412345` is turned into valid UAE
+  candidates: a letter code (Dubai, Ajman, UAQ, RAK, Fujairah), a numeric code (Abu Dhabi
+  1–50, Sharjah 1–4), and a 1–5 digit number that never starts with 0. Lookalike characters
+  are fixed by position (`O`→`0` in the number, `8`→`B` in a letter code).
+* **Abu Dhabi code box.** Generic models often skip the white-on-red category box. When a
+  read has no code, the add-on rebuilds the plate as dark-on-light text and reads it again.
+* **Voting.** Several frames per vehicle are read and the strongest result wins. Frigate's
+  built-in LPR text (0.16+) counts as extra evidence.
+* **Fast publishing for gates.** A registered plate is published on the first frame. An
+  unknown plate is published once 3 frames agree. If later frames change the result, a
+  correction is published.
+
+## What it learns
+
+Open the **UAE Plates** panel in the sidebar. Each read has three buttons: **✓ Correct**,
+**✎ Fix**, and **✗ Not a plate**. Each answer feeds four kinds of learning:
+
+| What | Effect |
+|---|---|
+| Misread memory | If the camera produces the same wrong text again, it is fixed straight away. |
+| Character confusions | Letters this camera often mixes up (e.g. `B`↔`8`) become cheaper to correct when matching. |
+| Learned plates | Every plate you verify is used to correct later reads of the same car. |
+| Emirate appearance | The colour and layout of each emirate's plates (Sharjah's orange band, Abu Dhabi's red box…) are learned from crops you verify. With self-training on, confident matches of registered plates add samples too. |
+
+The format rules decide when the emirate is certain: a two-letter code is always Dubai,
+and code 21 is always Abu Dhabi. In the ambiguous cases (a numeric code 1–4 could be Abu
+Dhabi or Sharjah; a single letter could be any of five emirates), the learned appearance
+decides. Until there are a few samples per emirate, the emirate is `UNK` unless you set
+`default_emirate`.
+
+### Training your own UAE OCR model (optional, strongest)
+
+Once you have a few hundred verified reads:
+
+1. Open **Learning → Download training dataset**.
+2. On a PC, run `tools/train_uae_ocr.py uae_lpr_dataset.zip --out uae_model` (in this
+   repository). It adds synthetic UAE-layout plates, trains an OCR model that also predicts
+   the emirate, and exports it to ONNX.
+3. Copy `uae_ocr.onnx` and `uae_ocr_plate_config.yaml` to `/share/uae_lpr/models/`.
+4. Turn on `custom_model` and restart the add-on.
+
+## Home Assistant entities
+
+Created automatically through MQTT discovery under the device **UAE Plate Recognition**:
+
+| Entity | Content |
+|---|---|
+| `sensor.uae_lpr_last_plate` | Last plate, e.g. `Dubai A 12345`. Attributes: `emirate`, `code`, `number`, `confidence`, `known`, `seen_before`, `name`, `camera`, `event_id`… |
+| `sensor.uae_lpr_<camera>_plate` | The same, per camera |
+| `image.uae_lpr_last_plate_image`, `image.uae_lpr_<camera>_plate_image` | Plate crop |
+| `event.uae_lpr_plate` | Fires `known_plate`, `seen_before` or `unknown_plate` with all attributes |
+
+The raw JSON is also published on `uae_lpr/detection`.
+
+* `known: true` means only plates you registered yourself (in the options or the **Plates**
+  tab). **Use this for gates and alarms.**
+* `seen_before: true` also covers plates the add-on learned from your reviews. It is
+  useful for "visitor is back" notifications, but it is never trusted.
+
+## Options
+
+| Option | Default | Notes |
+|---|---|---|
+| `frigate_url` | `http://ccab4aaf-frigate:5000` | Frigate add-on API. The full-access variant is `http://ccab4aaf-frigate-fa:5000`. |
+| `cameras` | all | Frigate camera names to process |
+| `labels` | car, motorcycle, bus, license_plate | |
+| `image_source` | `latest` | `snapshot` uses Frigate's best snapshot instead |
+| `max_frames_per_event` / `min_frame_interval` | 8 / 0.7 s | CPU vs. accuracy |
+| `min_confidence` | 0.55 | Reads below this are only kept for review |
+| `known_plate_max_distance` | 1.0 | About one wrong character is tolerated when snapping to a registered plate |
+| `default_emirate` | – | e.g. `DXB` if most cars you see are from Dubai |
+| `ocr_model` | `cct-s-v2-global-model` | `cct-xs-…` is roughly 3× faster (Raspberry Pi) and less accurate |
+| `known_plates` | – | `- plate: "DXB A 12345"` / `name: "My car"` |
+| `mqtt_*` | auto | Leave empty to use the Mosquitto add-on |
+
+## Camera tips
+
+* The plate should be at least about 100 px wide in the image Frigate serves (the detect
+  stream). For a gate or driveway, a camera dedicated to LPR with a narrow field of view
+  works best.
+* Frigate 0.16+ with `lpr: enabled: true` attaches `license_plate` boxes to cars. The add-on
+  then OCRs that box directly, which helps a lot on low-resolution streams.
+* At night, IR-lit plates read well. Avoid motion blur with a fast shutter if your camera
+  allows it.
+
+## Security note
+
+No LPR system should be the only lock on anything that matters: plates can be copied. Use
+`known: true`, and keep `known_plate_max_distance` at 1.0 or lower for gate automations.

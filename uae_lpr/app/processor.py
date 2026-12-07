@@ -1,0 +1,339 @@
+"""The recognition pipeline: frames -> votes -> UAE plate -> publish -> learn."""
+
+from __future__ import annotations
+
+import json
+import logging
+import threading
+import time
+from dataclasses import dataclass, field
+from typing import Callable
+
+import numpy as np
+
+from .emirate import FEATURE_VERSION, EmirateClassifier, plate_features
+from .learning import EventVoter, FrameRead, Knowledge, KnownPlate, Vote, align
+from .recognizer import RawRead, Recognizer, encode_jpeg
+from .storage import Storage
+from .uae_plates import (
+    EMIRATES, UNKNOWN, Candidate, Plate, emirates_for_code, normalize, parse_ocr,
+)
+
+log = logging.getLogger(__name__)
+TRUSTED_SOURCES = ("config", "user")
+
+
+@dataclass
+class EventState:
+    event_id: str
+    camera: str
+    label: str
+    started: float = field(default_factory=time.time)
+    last_update: float = 0.0
+    last_frame: float = 0.0
+    frames_analysed: int = 0
+    voter: EventVoter = field(default_factory=EventVoter)
+    frigate_texts: set = field(default_factory=set)
+    read_id: int | None = None
+    published_key: str | None = None
+    vehicle_jpeg: bytes | None = None
+
+
+class Processor:
+    def __init__(self, settings, storage: Storage, knowledge: Knowledge,
+                 classifier: EmirateClassifier, recognizer: Recognizer | None) -> None:
+        self.s = settings
+        self.storage = storage
+        self.knowledge = knowledge
+        self.classifier = classifier
+        self.recognizer = recognizer
+        self.events: dict[str, EventState] = {}
+        self._lock = threading.RLock()
+        self.publishers: list[Callable[[dict, bytes | None], None]] = []
+
+    # ================================================================ frames
+    def frame_from_raw(self, raw: RawRead) -> FrameRead | None:
+        fr = self._frame(raw.text, raw.confidence, "ocr", raw.plate_bgr)
+        if fr and raw.region in EMIRATES:
+            fr.region, fr.region_confidence = raw.region, raw.region_confidence
+        return fr
+
+    def frame_from_text(self, text: str, score: float) -> FrameRead | None:
+        """A plate string read by Frigate's own LPR."""
+        return self._frame(text, score, "frigate", None)
+
+    def _frame(self, text: str, conf: float, source: str,
+               plate_bgr: np.ndarray | None) -> FrameRead | None:
+        text = normalize(text)
+        if not text:
+            return None
+        cands = parse_ocr(text, conf)
+        alias = self.knowledge.lookup_alias(text)
+        if alias is not None:
+            hints = {alias.emirate} if alias.emirate != UNKNOWN else emirates_for_code(alias.code)
+            cands.insert(0, Candidate(alias, min(1.0, conf * 1.3), hints, 0, "learned-alias"))
+        # Try matching the raw text and the best grammar-fixed candidates.
+        match = None
+        for probe in [text] + [c.plate.compact for c in cands[:2]]:
+            m = self.knowledge.match_known(probe)
+            if m and (match is None or m.distance < match.distance):
+                match = m
+        if not cands and match is None:
+            return None
+        features = None
+        crop = None
+        if plate_bgr is not None and plate_bgr.size:
+            features = plate_features(plate_bgr)
+            crop = encode_jpeg(plate_bgr, 92, max_width=400)
+        return FrameRead(text, conf, cands, source, crop, None, features, match)
+
+    def analyse_image(self, image: np.ndarray, roi=None, roi_is_plate: bool = False) -> list[FrameRead]:
+        if self.recognizer is None:
+            return []
+        frames = []
+        for raw in self.recognizer.recognize(image, roi, roi_is_plate):
+            fr = self.frame_from_raw(raw)
+            if fr:
+                frames.append(fr)
+        return frames
+
+    # ================================================================ events
+    def wants_frame(self, event_id: str) -> bool:
+        with self._lock:
+            st = self.events.get(event_id)
+            if st is None:
+                return True
+            if st.frames_analysed >= int(self.s.max_frames_per_event):
+                return False
+            return time.time() - st.last_frame >= float(self.s.min_frame_interval)
+
+    def frames_done(self, event_id: str) -> int:
+        st = self.events.get(event_id)
+        return st.frames_analysed if st else 0
+
+    def event_state(self, event_id: str, camera: str, label: str) -> EventState:
+        with self._lock:
+            st = self.events.get(event_id)
+            if st is None:
+                st = self.events[event_id] = EventState(event_id, camera, label)
+            st.last_update = time.time()
+            return st
+
+    def add_frigate_text(self, event_id: str, camera: str, label: str, text: str, score: float) -> None:
+        st = self.event_state(event_id, camera, label)
+        key = normalize(text)
+        if not key or key in st.frigate_texts:
+            return
+        st.frigate_texts.add(key)
+        fr = self.frame_from_text(key, score)
+        if fr:
+            st.voter.add(fr)
+            self._maybe_publish(st, final=False)
+
+    def add_image(self, event_id: str, camera: str, label: str, image: np.ndarray,
+                  roi=None, roi_is_plate=False) -> None:
+        st = self.event_state(event_id, camera, label)
+        st.last_frame = time.time()
+        st.frames_analysed += 1
+        t0 = time.perf_counter()
+        frames = self.analyse_image(image, roi, roi_is_plate)
+        log.debug("event %s frame %d: %s (%.0f ms)", event_id, st.frames_analysed,
+                  [f.raw_text for f in frames], (time.perf_counter() - t0) * 1000)
+        if not frames:
+            return
+        # One vehicle per Frigate event: keep the most confident plate in the box.
+        best = max(frames, key=lambda f: f.ocr_confidence)
+        if st.vehicle_jpeg is None and roi is not None and not roi_is_plate:
+            x1, y1, x2, y2 = [int(v) for v in roi]
+            st.vehicle_jpeg = encode_jpeg(image[max(0, y1):y2, max(0, x1):x2], 80, max_width=640)
+        st.voter.add(best)
+        self._maybe_publish(st, final=False)
+
+    def end_event(self, event_id: str) -> None:
+        with self._lock:
+            st = self.events.pop(event_id, None)
+        if st is not None:
+            self._maybe_publish(st, final=True)
+
+    def sweep(self, max_age: float = 180.0) -> None:
+        """Finalise events Frigate never ended (restarts, dropped messages)."""
+        now = time.time()
+        with self._lock:
+            stale = [e for e, st in self.events.items() if now - st.last_update > max_age]
+        for event_id in stale:
+            self.end_event(event_id)
+
+    # ============================================================ deciding
+    def resolve(self, vote: Vote, features: list[float] | None = None,
+                frames: list[FrameRead] | None = None) -> dict:
+        plate = vote.plate
+        known = vote.match.known if vote.match else None
+        emirate, emirate_conf, emirate_src = plate.emirate, 1.0, "learned"
+        if known is not None and known.plate.emirate != UNKNOWN:
+            emirate, emirate_conf, emirate_src = known.plate.emirate, 1.0, "known-plate"
+        elif emirate == UNKNOWN:
+            hints = emirates_for_code(plate.code)
+            features = features or vote.best_frame.features
+            emirate, emirate_conf = self.classifier.predict(
+                features, hints, (self.s.default_emirate or UNKNOWN))
+            emirate_src = "visual+format" if self.classifier.visual_probs(features) else "format"
+            # A custom UAE OCR model predicts the emirate directly: average its
+            # votes over the frames and use it when it beats the visual kNN.
+            model_votes: dict[str, float] = {}
+            for fr in frames or [vote.best_frame]:
+                if fr.region in hints or (fr.region and not hints):
+                    model_votes[fr.region] = model_votes.get(fr.region, 0.0) + fr.region_confidence
+            if model_votes:
+                n = max(1, sum(1 for fr in (frames or [vote.best_frame]) if fr.region))
+                best = max(model_votes, key=model_votes.get)
+                conf = model_votes[best] / n
+                if conf >= 0.6 and conf > emirate_conf:
+                    emirate, emirate_conf, emirate_src = best, conf, "ocr-model"
+        plate = plate.with_emirate(emirate)
+        trusted = known is not None and known.source in TRUSTED_SOURCES
+        return {
+            **plate.to_dict(),
+            "confidence": round(vote.score, 3),
+            "emirate_confidence": round(emirate_conf, 3),
+            "emirate_source": emirate_src,
+            "frames": vote.frames,
+            "raw": vote.best_frame.raw_text,
+            "ocr_source": vote.best_frame.source,
+            "match": vote.match.via if vote.match else None,
+            "match_distance": round(vote.match.distance, 2) if vote.match else None,
+            "known": trusted,
+            "seen_before": known is not None,
+            "name": known.name if known else "",
+        }
+
+    def _best_crop_frame(self, st: EventState, vote: Vote) -> FrameRead:
+        if vote.best_frame.crop_jpeg:
+            return vote.best_frame
+        same = [f for f in st.voter.frames if f.crop_jpeg and (
+            (f.match and f.match.known.plate.compact == vote.plate.compact)
+            or any(c.plate.compact == vote.plate.compact for c in f.candidates[:1]))]
+        return same[0] if same else vote.best_frame
+
+    def _maybe_publish(self, st: EventState, final: bool) -> None:
+        vote = st.voter.result()
+        if vote is None:
+            return
+        crop_frame = self._best_crop_frame(st, vote)
+        result = self.resolve(vote, crop_frame.features, st.voter.frames)
+        confident = vote.score >= float(self.s.min_confidence) or vote.match is not None
+        # Early publish keeps gate automations fast: a known plate on the first
+        # frame, or three frames that agree.
+        ready = final or vote.match is not None or vote.frames >= 3
+        if not ready:
+            return
+        if not final and not confident:
+            return
+        if st.published_key == result["key"] and not final:
+            return
+        fields = dict(
+            camera=st.camera, event_id=st.event_id, raw_text=result["raw"],
+            ocr_confidence=vote.best_frame.ocr_confidence, emirate=result["emirate"],
+            code=result["code"], number=result["number"], confidence=result["confidence"],
+            frames=len(st.voter.frames), match_via=result["match"], known_name=result["name"],
+        )
+        if st.read_id is None:
+            st.read_id = self.storage.insert_read(
+                ts=st.started, features=crop_frame.features, crop_jpeg=crop_frame.crop_jpeg,
+                vehicle_jpeg=st.vehicle_jpeg, **fields)
+        else:
+            if crop_frame.crop_jpeg:  # keep the stored crop in step with the winning read
+                self.storage.crop_path(st.read_id, "plate").write_bytes(crop_frame.crop_jpeg)
+                if crop_frame.features:
+                    fields.update(features=json.dumps(crop_frame.features),
+                                  feature_version=FEATURE_VERSION)
+                fields["has_crop"] = 1
+            self.storage.update_read(st.read_id, **fields)
+        result.update(read_id=st.read_id, camera=st.camera, event_id=st.event_id,
+                      label=st.label, timestamp=st.started, final=final)
+        if final and self.s.auto_learn and vote.match and vote.match.via in ("exact", "alias") \
+                and result["emirate"] != UNKNOWN and crop_frame.features:
+            self.classifier.add(crop_frame.features, result["emirate"])  # self-training
+        should_publish = confident and (
+            result["known"] or result["seen_before"] or self.s.publish_unknown_plates)
+        if should_publish and st.published_key != result["key"]:
+            result["revised"] = st.published_key is not None
+            st.published_key = result["key"]
+            log.info("%s [%s] %s conf=%.2f frames=%d match=%s%s", st.camera, st.event_id,
+                     result["display"], result["confidence"], result["frames"], result["match"],
+                     " (revised)" if result["revised"] else "")
+            for pub in self.publishers:
+                try:
+                    pub(result, crop_frame.crop_jpeg)
+                except Exception:  # noqa: BLE001
+                    log.exception("publisher failed")
+        elif final and not confident:
+            log.info("%s [%s] low-confidence read %s (%.2f) kept for review", st.camera,
+                     st.event_id, result["display"], result["confidence"])
+
+    # ============================================================= learning
+    def _learn_text(self, raw: str, plate: Plate) -> None:
+        if not raw:
+            return
+        for a, b in align(normalize(raw), plate.compact):
+            self.knowledge.confusion.add(a, b)
+            self.storage.add_confusion(a, b)
+        self.knowledge.add_alias(raw, plate)
+        self.storage.save_alias(normalize(raw), plate)
+
+    def _learn_read(self, read: dict, plate: Plate, status: str, remember: bool, name: str) -> dict:
+        self._learn_text(read.get("raw_text") or "", plate)
+        if read.get("features") and plate.emirate != UNKNOWN:
+            self.classifier.add(json.loads(read["features"]), plate.emirate)
+        self.storage.update_read(read["id"], status=status, emirate=plate.emirate,
+                                 code=plate.code, number=plate.number)
+        # Every verified plate becomes a spelling reference ("seen before");
+        # it is only *trusted* (known=true) if you register it explicitly.
+        source = "user" if remember else "learned"
+        existing = self.knowledge.known.get(plate.key)
+        if existing and existing.source in TRUSTED_SOURCES:
+            source = existing.source
+        kp = KnownPlate(plate, name or (existing.name if existing else ""), source)
+        self.knowledge.add_known(kp)
+        self.storage.save_known(kp)
+        if name:
+            self.storage.update_read(read["id"], known_name=name)
+        return self.storage.get_read(read["id"])
+
+    def confirm(self, read_id: int, remember: bool = False, name: str = "") -> dict | None:
+        read = self.storage.get_read(read_id)
+        if not read:
+            return None
+        plate = Plate(read["code"] or "", read["number"] or "", read["emirate"] or UNKNOWN)
+        return self._learn_read(read, plate, "confirmed", remember, name)
+
+    def correct(self, read_id: int, plate: Plate, remember: bool = False, name: str = "") -> dict | None:
+        read = self.storage.get_read(read_id)
+        if not read:
+            return None
+        same = (read["code"], read["number"], read["emirate"]) == (plate.code, plate.number, plate.emirate)
+        return self._learn_read(read, plate, "confirmed" if same else "corrected", remember, name)
+
+    def reject(self, read_id: int) -> None:
+        self.storage.update_read(read_id, status="rejected")
+
+    def register_plate(self, plate: Plate, name: str) -> None:
+        kp = KnownPlate(plate, name, "user")
+        self.knowledge.add_known(kp)
+        self.storage.save_known(kp)
+
+    def unregister_plate(self, key: str) -> None:
+        self.knowledge.remove_known(key)
+        self.storage.delete_known(key)
+
+    def learning_summary(self) -> dict:
+        known = list(self.knowledge.known.values())
+        return {
+            "trusted_plates": sum(1 for k in known if k.source in TRUSTED_SOURCES),
+            "learned_plates": sum(1 for k in known if k.source == "learned"),
+            "aliases": len(self.knowledge.aliases),
+            "top_confusions": self.knowledge.confusion.top_confusions(),
+            "emirate_samples": self.classifier.counts(),
+            "emirates": EMIRATES,
+            "ocr_model": getattr(self.recognizer, "model_name", None),
+            **self.storage.stats(),
+        }

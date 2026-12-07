@@ -1,0 +1,3 @@
+-r uae_lpr/requirements.txt
+pytest
+pytest-aiohttp
