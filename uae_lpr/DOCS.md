@@ -77,6 +77,19 @@ The raw JSON is also published on `uae_lpr/detection`.
 * `seen_before: true` also covers plates the add-on learned from your reviews. It is
   useful for "visitor is back" notifications, but it is never trusted.
 
+### Two cars with the same number
+
+UAE plates with the same number and different codes are common in one family (for example
+`A 12345` and `B 12345`). Cameras often miss the small code letter, especially at night.
+When only the number is read and more than one registered plate has that number, the add-on
+**doesn't guess**:
+
+* `known` is `false`, `seen_before` is `true`, and `name` lists both, e.g. `My car or Car 2`.
+* The `possible` attribute lists the candidate plates.
+* A learned misread such as `12345 → A 12345` is ignored for that number.
+
+A read that includes the code is matched normally.
+
 ## Options
 
 | Option | Default | Notes |

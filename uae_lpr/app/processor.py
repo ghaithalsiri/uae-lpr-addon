@@ -220,10 +220,18 @@ class Processor:
                 if m.via in ("exact", "alias"):
                     trusted, via = True, m.via
                     break
-                if normalize(fr.raw_text) == known.plate.number:
+                if normalize(fr.raw_text) == known.plate.number and \
+                        not self.knowledge.number_is_ambiguous(fr.raw_text):
                     trusted, via = True, "number"  # exact number, code not read
+        # Code not read and several registered plates have this number: say so
+        # instead of guessing (never trusted).
+        possible = []
+        if known is None and not plate.code:
+            possible = self.knowledge.plates_with_number(plate.number)
+            possible = possible if len(possible) > 1 else []
         return {
             **plate.to_dict(),
+            "possible": [{"plate": kp.plate.display, "name": kp.name} for kp in possible],
             "confidence": round(vote.score, 3),
             "emirate_confidence": round(emirate_conf, 3),
             "emirate_source": emirate_src,
@@ -233,8 +241,9 @@ class Processor:
             "match": via,
             "match_distance": round(vote.match.distance, 2) if vote.match else None,
             "known": trusted,
-            "seen_before": known is not None,
-            "name": known.name if known else "",
+            "seen_before": known is not None or bool(possible),
+            "name": known.name if known else " or ".join(
+                kp.name or kp.plate.display for kp in possible),
         }
 
     def _best_crop_frame(self, st: EventState, vote: Vote) -> FrameRead:

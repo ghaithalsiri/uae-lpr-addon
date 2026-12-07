@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0
+- **Fix:** when two registered plates share a number (e.g. `A 12345` and `B 12345`) and
+  only the number was read, the add-on used to pick one of them (via a learned misread or
+  the exact-number rule) and could mark it `known`. It now reports both (`name: "My car or
+  Car 2"`, `possible: [...]`), with `known: false`.
+
 ## 0.2.9
 - Plate image entities always get a picture: when no plate crop exists (for example only
   Frigate's LPR text read the plate), the car picture is published instead. Before this,

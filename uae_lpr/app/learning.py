@@ -166,13 +166,28 @@ class Knowledge:
                 self.aliases[key] = truth
 
     # ---- inference
+    def plates_with_number(self, ocr_text: str) -> list[KnownPlate]:
+        """Registered plates whose number is exactly this code-less read."""
+        text = normalize(ocr_text)
+        if not text.isdigit():
+            return []
+        with self._lock:
+            return [kp for kp in self.known.values() if kp.plate.number == text]
+
+    def number_is_ambiguous(self, ocr_text: str) -> bool:
+        """A bare number shared by several registered plates (e.g. A 12345 and B 12345):
+        without the code it can't say which one it is."""
+        return len(self.plates_with_number(ocr_text)) > 1
+
     def lookup_alias(self, ocr_text: str) -> Plate | None:
+        if self.number_is_ambiguous(ocr_text):
+            return None
         return self.aliases.get(normalize(ocr_text))
 
     def match_known(self, ocr_text: str, emirate: str = UNKNOWN) -> Match | None:
         """Find the registered plate this OCR text most likely is."""
         text = normalize(ocr_text)
-        if not text:
+        if not text or self.number_is_ambiguous(text):
             return None
         alias = self.lookup_alias(text)
         with self._lock:

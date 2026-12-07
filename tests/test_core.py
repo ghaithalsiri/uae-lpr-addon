@@ -390,3 +390,38 @@ def test_frigate_text_only_read_publishes_car_image(pipeline):
     result, img = images[-1]
     assert result["known"] and result["match"] == "number"
     assert img and img[:2] == b"\xff\xd8"  # the car picture (JPEG) instead of nothing
+
+
+def test_same_number_on_two_trusted_plates_is_never_guessed(pipeline):
+    # Two family cars: A 12345 ("My car", from the fixture) and B 12345 ("Car 2").
+    # A read of just "12345" (code missed) must not pick either one.
+    proc, rec, published = pipeline
+    proc.knowledge.add_known(KnownPlate(Plate("B", "12345", "DXB"), "Car 2", "user"))
+    proc.knowledge.add_alias("12345", Plate("A", "12345", "DXB"))  # learned earlier
+    rec.queue = [("12345", 0.95)] * 3
+    for _ in range(3):
+        proc.add_image("evamb", "gate", "car", IMG)
+    proc.end_event("evamb")
+    r = published[-1]
+    assert not r["known"] and r["match"] is None
+    assert r["seen_before"] and r["code"] == ""
+    assert r["name"] == "My car or Car 2"
+    assert {p["plate"] for p in r["possible"]} == {"Dubai A 12345", "Dubai B 12345"}
+
+    # Full reads still resolve to the right car.
+    rec.queue = [("B12345", 0.9)]
+    proc.add_image("evb", "gate", "car", IMG)
+    r = published[-1]
+    assert r["known"] and r["name"] == "Car 2" and r["match"] == "exact"
+    rec.queue = [("A12345", 0.9)]
+    proc.add_image("eva", "gate", "car", IMG)
+    assert published[-1]["known"] and published[-1]["name"] == "My car"
+
+
+def test_near_miss_between_two_same_number_plates_is_refused():
+    k = Knowledge()
+    k.add_known(KnownPlate(Plate("A", "12345", "DXB"), "My car", "user"))
+    k.add_known(KnownPlate(Plate("B", "12345", "DXB"), "Car 2", "user"))
+    assert k.match_known("12345") is None
+    assert k.match_known("62345") is None  # equally close to both
+    assert k.match_known("B12345").known.name == "Car 2"
