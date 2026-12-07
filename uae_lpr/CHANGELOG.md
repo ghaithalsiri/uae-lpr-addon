@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.3
+- The panel page is never cached, so the Home Assistant app always loads the current UI
+  after an update (an old cached page kept the 0.3.1 Fix bug alive).
+- The panel shows the add-on version next to its title.
+
 ## 0.3.2
 - **Fix:** saving a correction with **✎ Fix** always failed with "Plate number must be
   1-5 digits". The form read the plate badge instead of the input boxes.

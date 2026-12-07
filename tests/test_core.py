@@ -301,6 +301,10 @@ async def test_web_api(pipeline, aiohttp_client):
         return fn(*a)
 
     client = await aiohttp_client(build_app(proc, run_in_thread), headers={"X-UAE-LPR": "1"})
+    page = await client.get("/")
+    assert "no-store" in page.headers["Cache-Control"]  # HA app must not keep an old UI
+    html = await page.text()
+    assert "{{VERSION}}" not in html and 'class="f-num"' in html
     rec.queue = [("D4321", 0.9)] * 3
     for _ in range(3):
         proc.add_image("ev9", "gate", "car", IMG)

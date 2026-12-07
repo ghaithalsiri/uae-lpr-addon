@@ -41,9 +41,14 @@ def build_app(processor: Processor, run_in_thread) -> web.Application:
     p = processor
     routes = web.RouteTableDef()
 
+    version = os.environ.get("UAE_LPR_VERSION", "dev")
+
     @routes.get("/")
     async def index(_):
-        return web.FileResponse(STATIC / "index.html")
+        # Never cache the page: the HA app would keep showing an old UI after updates.
+        html = (STATIC / "index.html").read_text(encoding="utf-8").replace("{{VERSION}}", version)
+        return web.Response(text=html, content_type="text/html", headers={
+            "Cache-Control": "no-store, must-revalidate"})
 
     @routes.get("/api/emirates")
     async def emirates(_):
