@@ -105,7 +105,8 @@ The common setup splits the work like this:
 | **Intel iGPU, compute** (OpenVINO) | this add-on | Plate detection and OCR |
 
 * `inference_device: auto` (the default) uses the Intel iGPU through OpenVINO when
-  `/dev/dri/renderD128` exists. If the GPU can't start, it falls back to OpenVINO on the
+  `/dev/dri/renderD128` exists. If the GPU can't run a model, it tries the GPU in FP32,
+  then the detector on the CPU with OCR on the GPU (`openvino-cpu+gpu`). It then falls back to OpenVINO on the
   CPU, which is about 1.8× faster than plain CPU with identical reads, and then to plain CPU.
   The **Learning** tab and the add-on log show which device is in use
   (`Running models on: openvino-gpu`).

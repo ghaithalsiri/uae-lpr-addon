@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.5
+- Intel GPU: if the plate detector fails to compile on the GPU (seen with some OpenVINO
+  GPU plugin versions: "Reshape /end2end/Unsqueeze ... incompatible"), the add-on now
+  tries the GPU in FP32, then the detector on the CPU with OCR on the GPU, before
+  falling back to the CPU only.
+
 ## 0.2.4
 - `cameras` also accepts Home Assistant camera entity IDs: `camera.driveway` is treated
   as the Frigate camera `driveway`.

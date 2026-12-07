@@ -47,26 +47,35 @@ GPU_DEVICE = "/dev/dri/renderD128"
 
 
 def provider_plans(device: str, available: list[str], gpu_present: bool,
-                   cache_dir: str | None = None) -> list[tuple[str, list]]:
-    """Execution-provider setups to try, best first.
+                   cache_dir: str | None = None) -> list[tuple[str, list, list]]:
+    """Execution-provider setups to try, best first: (name, detector, OCR providers).
 
     ``device`` is the add-on option: auto | intel_gpu | openvino_cpu | cpu.
     Every plan list ends with plain CPU so a missing GPU driver never stops the add-on.
     """
-    plans: list[tuple[str, list]] = []
+    plans: list[tuple[str, list, list]] = []
     has_ov = "OpenVINOExecutionProvider" in available
 
-    def ov(dev: str) -> tuple[str, list]:
+    def ov(dev: str, precision: str | None = None) -> list:
         opts = {"device_type": dev}
+        if precision:
+            opts["precision"] = precision
         if cache_dir and dev == "GPU":
             opts["cache_dir"] = cache_dir  # compiled GPU kernels survive restarts
-        return f"openvino-{dev.lower()}", [("OpenVINOExecutionProvider", opts), "CPUExecutionProvider"]
+        return [("OpenVINOExecutionProvider", opts), "CPUExecutionProvider"]
 
     if device != "cpu" and has_ov:
         if device == "intel_gpu" or (device == "auto" and gpu_present):
-            plans.append(ov("GPU"))
-        plans.append(ov("CPU"))
-    plans.append(("cpu", ["CPUExecutionProvider"]))
+            gpu = ov("GPU")
+            plans.append(("openvino-gpu", gpu, gpu))
+            # Some GPU driver/plugin versions fail to compile the detector's end2end
+            # head in FP16; FP32 avoids that on most of them.
+            gpu32 = ov("GPU", "FP32")
+            plans.append(("openvino-gpu-fp32", gpu32, gpu32))
+            # Last GPU option: detector on the CPU, OCR on the GPU.
+            plans.append(("openvino-cpu+gpu", ov("CPU"), gpu))
+        plans.append(("openvino-cpu", ov("CPU"), ov("CPU")))
+    plans.append(("cpu", ["CPUExecutionProvider"], ["CPUExecutionProvider"]))
     return plans
 
 
@@ -98,14 +107,17 @@ class Recognizer:
         plans = provider_plans(device, ort.get_available_providers(),
                                Path(GPU_DEVICE).exists(), cache_dir)
         self.alpr = None
-        for name, providers in plans:
+        for name, det_providers, ocr_providers in plans:
             try:
-                alpr = ALPR(**kwargs, detector_providers=providers, ocr_providers=providers)
+                alpr = ALPR(**kwargs, detector_providers=det_providers,
+                            ocr_providers=ocr_providers)
                 # ONNX Runtime does not raise when a provider fails to start (e.g. no
                 # GPU driver): it logs an error and silently uses the CPU. Check what
                 # each model session really got.
-                wanted = providers[0] if isinstance(providers[0], str) else providers[0][0]
-                for sess in (alpr.detector.detector.model, alpr.ocr.ocr_model.model):
+                for sess, providers in ((alpr.detector.detector.model, det_providers),
+                                        (alpr.ocr.ocr_model.model, ocr_providers)):
+                    first = providers[0]
+                    wanted = first if isinstance(first, str) else first[0]
                     if sess.get_providers()[0] != wanted:
                         raise RuntimeError(f"{wanted} did not start")
                 # Run once: GPU plugins can fail only at first inference.

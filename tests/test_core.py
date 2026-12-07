@@ -122,16 +122,20 @@ def test_emirate_classifier_learns_colours():
 def test_provider_plans():
     from app.recognizer import provider_plans
     ov = ["OpenVINOExecutionProvider", "CPUExecutionProvider"]
-    names = lambda plans: [n for n, _ in plans]  # noqa: E731
-    assert names(provider_plans("auto", ov, gpu_present=True)) == ["openvino-gpu", "openvino-cpu", "cpu"]
+    names = lambda plans: [p[0] for p in plans]  # noqa: E731
+    assert names(provider_plans("auto", ov, gpu_present=True)) == ["openvino-gpu", "openvino-gpu-fp32", "openvino-cpu+gpu", "openvino-cpu", "cpu"]
     assert names(provider_plans("auto", ov, gpu_present=False)) == ["openvino-cpu", "cpu"]
-    assert names(provider_plans("intel_gpu", ov, gpu_present=False)) == ["openvino-gpu", "openvino-cpu", "cpu"]
+    assert names(provider_plans("intel_gpu", ov, gpu_present=False)) == ["openvino-gpu", "openvino-gpu-fp32", "openvino-cpu+gpu", "openvino-cpu", "cpu"]
     assert names(provider_plans("cpu", ov, gpu_present=True)) == ["cpu"]
     assert provider_plans("cpu", ov, True)[0][1] == ["CPUExecutionProvider"]  # not OpenVINO
     # No OpenVINO build (e.g. Raspberry Pi): always plain CPU.
     assert names(provider_plans("intel_gpu", ["CPUExecutionProvider"], gpu_present=True)) == ["cpu"]
     gpu = provider_plans("auto", ov, True, cache_dir="/data/c")[0][1]
     assert gpu[0] == ("OpenVINOExecutionProvider", {"device_type": "GPU", "cache_dir": "/data/c"})
+    plans = provider_plans("auto", ov, True, cache_dir="/data/c")
+    assert plans[1][1][0][1]["precision"] == "FP32"
+    split = plans[2]  # detector on CPU, OCR on GPU
+    assert split[1][0][1]["device_type"] == "CPU" and split[2][0][1]["device_type"] == "GPU"
 
 
 # ----------------------------------------------------------------- pipeline
