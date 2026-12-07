@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.2 (security)
+- **Fix: `known: true` is no longer granted on fuzzy matches.** Before this, a plate one
+  similar character away from a trusted plate could trigger gate automations. Trust now
+  needs an exact read, a confirmed alias, or the exact number with an unread code.
+- The UI/API accepts only Home Assistant's ingress proxy under the Supervisor, and
+  state-changing calls need a custom header (CSRF). Errors no longer leak internals.
+- MQTT-supplied event IDs and camera names are escaped in Frigate URLs and MQTT topics.
+- Image decoding is capped at 40 MP; `/share` is mounted read-only; `frigate_url` must be
+  http(s).
+
 ## 0.2.1
 - Checked against Frigate 0.18: also writes the corrected plate to the event's recognised
   licence plate (searchable in Frigate), and ignores Frigate echoing it back.

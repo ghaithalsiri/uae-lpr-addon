@@ -78,6 +78,7 @@ let EMIRATES = {};
 let tab = "review";
 
 const api = async (path, opts = {}) => {
+  opts.headers = { ...(opts.headers || {}), "X-UAE-LPR": "1" };
   const res = await fetch(path, opts);
   if (!res.ok) throw new Error(await res.text());
   return res.headers.get("content-type")?.includes("json") ? res.json() : res;

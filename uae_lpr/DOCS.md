@@ -87,7 +87,7 @@ The raw JSON is also published on `uae_lpr/detection`.
 | `image_source` | `latest` | `snapshot` uses Frigate's best snapshot instead |
 | `max_frames_per_event` / `min_frame_interval` | 8 / 0.7 s | CPU vs. accuracy |
 | `min_confidence` | 0.55 | Reads below this are only kept for review |
-| `known_plate_max_distance` | 1.0 | About one wrong character is tolerated when snapping to a registered plate |
+| `known_plate_max_distance` | 1.0 | About one wrong character is tolerated when matching a plate. Near misses count only as `seen_before`, never `known` |
 | `default_emirate` | – | e.g. `DXB` if most cars you see are from Dubai |
 | `inference_device` | `auto` | `auto`, `intel_gpu`, `openvino_cpu` or `cpu`; falls back automatically |
 | `ocr_model` | `cct-s-v2-global-model` | `cct-xs-…` is roughly 3× faster (Raspberry Pi) and less accurate |
@@ -140,7 +140,23 @@ mqtt:
 * At night, IR-lit plates read well. Avoid motion blur with a fast shutter if your camera
   allows it.
 
-## Security note
+## Security
 
-No LPR system should be the only lock on anything that matters: plates can be copied. Use
-`known: true`, and keep `known_plate_max_distance` at 1.0 or lower for gate automations.
+* **`known: true` is strict.** It is set only when a frame read the registered plate
+  exactly, when a misread you confirmed before reappears, or when the exact number was read
+  and the code wasn't (common on Dubai plates). A near-miss such as `A 12346` for `A 12345`,
+  or the same number with a different code, is reported as `seen_before` with
+  `match: fuzzy` and **never** as `known`. Use `known` (or the `known_plate` event) for
+  gates.
+* The UI and API are reachable only through Home Assistant's ingress, which requires a
+  logged-in user. Other add-ons on the internal network are refused, changes need a custom
+  header (CSRF protection), and no port is opened on the host.
+* Least privilege: no host network, no privileged mode, `/share` mounted read-only, and
+  access to the Intel GPU only.
+* Data from MQTT (camera names, event IDs) is escaped before it goes into URLs or MQTT
+  topics. Images are limited to 40 megapixels.
+* The emirate can't be verified from the plate image alone. A trusted plate is matched on
+  code and number, so the same code and number from another emirate would also match.
+* No LPR system should be the only lock on anything that matters: plates can be copied.
+  Anyone who can publish to your MQTT broker can also fake these events, so keep Mosquitto
+  password-protected (the default for the add-on).

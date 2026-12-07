@@ -191,7 +191,20 @@ class Processor:
                 if conf >= 0.6 and conf > emirate_conf:
                     emirate, emirate_conf, emirate_src = best, conf, "ocr-model"
         plate = plate.with_emirate(emirate)
-        trusted = known is not None and known.source in TRUSTED_SOURCES
+        # SECURITY: `known` (what gate automations use) must not be granted on a
+        # fuzzy match, or a plate one similar-looking character away from yours
+        # (A 12346 vs A 12345) would open the gate. Trust requires one frame that
+        # read the plate exactly, a misread you confirmed before (alias), or the
+        # exact number with the code simply not read (common on Dubai plates).
+        trusted = False
+        if known is not None and known.source in TRUSTED_SOURCES:
+            for fr in frames or [vote.best_frame]:
+                m = fr.match
+                if m is None or m.known.plate.key != known.plate.key:
+                    continue
+                if m.via in ("exact", "alias") or normalize(fr.raw_text) == known.plate.number:
+                    trusted = True
+                    break
         return {
             **plate.to_dict(),
             "confidence": round(vote.score, 3),

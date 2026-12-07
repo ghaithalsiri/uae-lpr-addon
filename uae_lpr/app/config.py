@@ -83,6 +83,8 @@ def load_settings() -> Settings:
         else:
             raw[key] = env
     raw["frigate_url"] = raw["frigate_url"].rstrip("/")
+    if not raw["frigate_url"].startswith(("http://", "https://")):
+        raise ValueError("frigate_url must start with http:// or https://")
     return Settings(
         raw=raw,
         data_dir=Path(os.environ.get("DATA_DIR", "/data")),

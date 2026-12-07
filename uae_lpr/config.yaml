@@ -1,5 +1,5 @@
 name: UAE Plate Recognition
-version: "0.2.1"
+version: "0.2.2"
 slug: uae_lpr
 description: Self-learning UAE licence plate recognition for Frigate (emirate, code and number)
 url: https://github.com/ghaithalsiri/uae-lpr-addon
@@ -21,7 +21,7 @@ devices:
   - /dev/dri/renderD128
   - /dev/dri/card0
 map:
-  - share:rw
+  - share:ro   # custom models are only read
 options:
   frigate_url: http://ccab4aaf-frigate:5000
   frigate_topic_prefix: frigate

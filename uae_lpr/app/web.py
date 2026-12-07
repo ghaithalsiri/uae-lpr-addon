@@ -6,6 +6,7 @@ import base64
 import csv
 import io
 import logging
+import os
 import zipfile
 from pathlib import Path
 
@@ -19,6 +20,8 @@ from .uae_plates import EMIRATES, UNKNOWN, Plate, is_valid_number, normalize, pa
 
 log = logging.getLogger(__name__)
 STATIC = Path(__file__).parent / "static"
+INGRESS_GATEWAY = "172.30.32.2"  # Home Assistant's ingress proxy
+MAX_TEST_PIXELS = 40_000_000
 
 
 def _plate_from_body(body: dict) -> Plate:
@@ -126,9 +129,14 @@ def build_app(processor: Processor, run_in_thread) -> web.Application:
         reader = await req.multipart()
         field = await reader.next()
         data = await field.read(decode=False)
-        img = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
+        try:
+            img = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
+        except cv2.error:  # e.g. over OPENCV_IO_MAX_IMAGE_PIXELS
+            img = None
         if img is None:
-            raise web.HTTPBadRequest(text="Not an image")
+            raise web.HTTPBadRequest(text="Not an image (or larger than 40 megapixels)")
+        if img.shape[0] * img.shape[1] > MAX_TEST_PIXELS:
+            raise web.HTTPBadRequest(text="Image too large")
         frames = await run_in_thread(p.analyse_image, img)
         out = []
         for fr in frames:
@@ -172,16 +180,31 @@ def build_app(processor: Processor, run_in_thread) -> web.Application:
         return web.Response(body=buf.getvalue(), content_type="application/zip",
                             headers={"Content-Disposition": "attachment; filename=uae_lpr_dataset.zip"})
 
+    # SECURITY: under the Supervisor, only Home Assistant's ingress proxy may talk
+    # to us. It authenticates the user; other add-ons on the internal network
+    # could otherwise call this API directly (e.g. to add a trusted plate).
+    ingress_only = bool(os.environ.get("SUPERVISOR_TOKEN"))
+
     @web.middleware
-    async def errors(req, handler):
+    async def guard(req, handler):
+        if ingress_only and req.remote != INGRESS_GATEWAY:
+            log.warning("Refused request from %s (only Home Assistant ingress is allowed)", req.remote)
+            raise web.HTTPForbidden()
+        # CSRF: state-changing calls must carry a custom header, which a
+        # cross-site page cannot add without a CORS preflight we never allow.
+        if req.method not in ("GET", "HEAD") and req.headers.get("X-UAE-LPR") != "1":
+            raise web.HTTPForbidden(text="Missing X-UAE-LPR header")
         try:
-            return await handler(req)
+            resp = await handler(req)
         except web.HTTPException:
             raise
-        except Exception as exc:  # noqa: BLE001
-            log.exception("API error")
-            return web.json_response({"error": str(exc)}, status=500)
+        except Exception:  # noqa: BLE001
+            log.exception("API error on %s %s", req.method, req.path)
+            return web.json_response({"error": "internal error, see the add-on log"}, status=500)
+        resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+        resp.headers.setdefault("Referrer-Policy", "no-referrer")
+        return resp
 
-    app = web.Application(middlewares=[errors], client_max_size=20 * 1024 * 1024)
+    app = web.Application(middlewares=[guard], client_max_size=20 * 1024 * 1024)
     app.add_routes(routes)
     return app

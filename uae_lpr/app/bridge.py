@@ -8,6 +8,7 @@ import queue
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 import cv2
@@ -26,6 +27,11 @@ DEVICE = {
 }
 
 
+def _q(part: str) -> str:
+    """URL-escape a path segment that came from MQTT (event id, camera name)."""
+    return urllib.parse.quote(str(part), safe="")
+
+
 def _slug(text: str) -> str:
     return "".join(c if c.isalnum() else "_" for c in text.lower()).strip("_")
 
@@ -41,15 +47,15 @@ class FrigateClient:
     def image(self, camera: str, event_id: str, source: str) -> np.ndarray | None:
         paths = []
         if source == "snapshot":
-            paths.append(f"/api/events/{event_id}/snapshot.jpg?bbox=0&crop=0&timestamp=0&quality=100")
-        paths.append(f"/api/{camera}/latest.jpg?quality=100")
+            paths.append(f"/api/events/{_q(event_id)}/snapshot.jpg?bbox=0&crop=0&timestamp=0&quality=100")
+        paths.append(f"/api/{_q(camera)}/latest.jpg?quality=100")
         for path in paths:
             try:
                 data = self._get(path)
                 img = cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
                 if img is not None:
                     return img
-            except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            except (urllib.error.URLError, TimeoutError, OSError, cv2.error) as exc:
                 log.debug("Frigate fetch %s failed: %s", path, exc)
         return None
 
@@ -67,12 +73,12 @@ class FrigateClient:
         return round(min(max(score, 0.01), 1.0), 2)  # Frigate requires 0 < score <= 1
 
     def set_sub_label(self, event_id: str, label: str, score: float) -> None:
-        self._post(f"/api/events/{event_id}/sub_label",
+        self._post(f"/api/events/{_q(event_id)}/sub_label",
                    {"subLabel": label[:100], "subLabelScore": self._score(score)})
 
     def set_recognized_plate(self, event_id: str, plate: str, score: float) -> None:
         """Frigate 0.16+: store the plate on the event (searchable in Frigate's UI)."""
-        self._post(f"/api/events/{event_id}/recognized_license_plate",
+        self._post(f"/api/events/{_q(event_id)}/recognized_license_plate",
                    {"recognizedLicensePlate": plate[:100],
                     "recognizedLicensePlateScore": self._score(score)})
 
@@ -290,13 +296,13 @@ class Bridge:
         self._disc("sensor", f"{slug}_plate", {
             "name": f"{camera} plate",
             "icon": "mdi:car-search",
-            "state_topic": f"{self.prefix}/{camera}/state",
+            "state_topic": f"{self.prefix}/{slug}/state",
             "value_template": "{{ value_json.display }}",
-            "json_attributes_topic": f"{self.prefix}/{camera}/state",
+            "json_attributes_topic": f"{self.prefix}/{slug}/state",
         })
         self._disc("image", f"{slug}_plate_image", {
             "name": f"{camera} plate image",
-            "image_topic": f"{self.prefix}/{camera}/image",
+            "image_topic": f"{self.prefix}/{slug}/image",
             "content_type": "image/jpeg",
         })
 
@@ -304,14 +310,16 @@ class Bridge:
         camera = result["camera"]
         self._announce_camera(camera)
         body = json.dumps(result)
-        self.client.publish(f"{self.prefix}/{camera}/state", body, retain=True)
+        # Camera names arrive over MQTT: never let one inject MQTT wildcards/levels.
+        cam = _slug(camera)
+        self.client.publish(f"{self.prefix}/{cam}/state", body, retain=True)
         self.client.publish(f"{self.prefix}/last/state", body, retain=True)
         self.client.publish(f"{self.prefix}/detection", body)
         event_type = ("known_plate" if result["known"]
                       else "seen_before" if result["seen_before"] else "unknown_plate")
         self.client.publish(f"{self.prefix}/event", json.dumps({"event_type": event_type, **result}))
         if crop_jpeg:
-            self.client.publish(f"{self.prefix}/{camera}/image", crop_jpeg, retain=True)
+            self.client.publish(f"{self.prefix}/{cam}/image", crop_jpeg, retain=True)
             self.client.publish(f"{self.prefix}/last/image", crop_jpeg, retain=True)
         if self.s.set_frigate_sub_label and result.get("event_id"):
             event_id, conf = result["event_id"], result["confidence"]

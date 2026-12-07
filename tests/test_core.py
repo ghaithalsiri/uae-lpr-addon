@@ -168,12 +168,38 @@ IMG = np.zeros((720, 1280, 3), np.uint8)
 
 def test_known_plate_published_on_first_frame(pipeline):
     proc, rec, published = pipeline
-    rec.queue = [("A12346", 0.8)]  # noisy read of the registered plate
+    rec.queue = [("A12345", 0.8)]
     proc.add_image("ev1", "gate", "car", IMG, (100, 100, 500, 400))
     assert len(published) == 1
     r = published[0]
     assert (r["emirate"], r["code"], r["number"]) == ("DXB", "A", "12345")
-    assert r["known"] and r["name"] == "My car" and r["match"] == "fuzzy"
+    assert r["known"] and r["name"] == "My car" and r["match"] == "exact"
+
+
+def test_near_miss_plate_is_never_trusted(pipeline):
+    # SECURITY: a plate one similar character away from a trusted one must not
+    # get known=true (it would open the gate).
+    proc, rec, published = pipeline
+    rec.queue = [("A12346", 0.95)]
+    proc.add_image("evx", "gate", "car", IMG)
+    r = published[-1]
+    assert r["match"] == "fuzzy" and r["seen_before"] and not r["known"]
+    events = []
+    proc.publishers.append(lambda res, crop: events.append(res))
+    # Also with a different code letter and the same number.
+    rec.queue = [("B12345", 0.95)] * 3
+    for _ in range(3):
+        proc.add_image("evy", "gate", "car", IMG)
+    assert not any(e["known"] for e in events)
+
+
+def test_missing_code_with_exact_number_is_trusted(pipeline):
+    # Dubai plates: the OCR often reads only the number. Exact number + no code = trusted.
+    proc, rec, published = pipeline
+    rec.queue = [("12345", 0.95)]
+    proc.add_image("evz", "gate", "car", IMG)
+    r = published[-1]
+    assert r["known"] and r["key"] == "DXB A 12345"
 
 
 def test_unknown_plate_needs_votes_then_learns(pipeline):
@@ -267,7 +293,7 @@ async def test_web_api(pipeline, aiohttp_client):
     async def run_in_thread(fn, *a):
         return fn(*a)
 
-    client = await aiohttp_client(build_app(proc, run_in_thread))
+    client = await aiohttp_client(build_app(proc, run_in_thread), headers={"X-UAE-LPR": "1"})
     rec.queue = [("D4321", 0.9)] * 3
     for _ in range(3):
         proc.add_image("ev9", "gate", "car", IMG)
@@ -290,3 +316,28 @@ async def test_web_api(pipeline, aiohttp_client):
     assert zipped.status == 200 and len(await zipped.read()) > 100
     html = await client.get("/")
     assert "UAE Plate Recognition" in await html.text()
+
+
+async def test_web_security(pipeline, aiohttp_client, monkeypatch):
+    from app.web import build_app
+
+    proc, rec, published = pipeline
+
+    async def run_in_thread(fn, *a):
+        return fn(*a)
+
+    # CSRF: a state-changing call without the custom header is refused.
+    client = await aiohttp_client(build_app(proc, run_in_thread))
+    assert (await client.post("/api/known", json={"plate": "DXB Z 1"})).status == 403
+    assert (await client.get("/api/known")).status == 200
+    # Under the Supervisor only the ingress gateway may connect (tests come from 127.0.0.1).
+    monkeypatch.setenv("SUPERVISOR_TOKEN", "x")
+    client2 = await aiohttp_client(build_app(proc, run_in_thread), headers={"X-UAE-LPR": "1"})
+    assert (await client2.get("/api/known")).status == 403
+
+
+def test_mqtt_inputs_are_escaped():
+    from app.bridge import _q, _slug
+    assert _q("../../api/config") == "..%2F..%2Fapi%2Fconfig"
+    assert _slug("gate/#") == "gate"
+    assert "+" not in _slug("cam+1") and "/" not in _slug("a/b")

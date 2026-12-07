@@ -4,7 +4,8 @@ FROM ${BUILD_FROM}
 ENV PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
-    OMP_NUM_THREADS=2
+    OMP_NUM_THREADS=2 \
+    OPENCV_IO_MAX_IMAGE_PIXELS=40000000
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends libgomp1 \
@@ -34,4 +35,4 @@ COPY app ./app
 EXPOSE 8099
 CMD ["python", "-m", "app.main"]
 
-LABEL io.hass.type="addon" io.hass.version="0.2.1"
+LABEL io.hass.type="addon" io.hass.version="0.2.2"
