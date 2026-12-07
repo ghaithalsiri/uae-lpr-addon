@@ -214,7 +214,7 @@ async function renderLearning() {
       <div class="stat"><b>${s.trusted_plates} / ${s.learned_plates}</b><span>trusted / learned plates</span></div>
       <div class="stat"><b>${s.aliases}</b><span>learned misread → plate fixes</span></div>
     </div>
-    <p class="hint">OCR model: <code>${esc(s.ocr_model)}</code></p>
+    <p class="hint">OCR model: <code>${esc(s.ocr_model)}</code> · running on <code>${esc(s.inference_device)}</code></p>
     <h2>Emirate recognition samples</h2>
     <p class="hint">The emirate is learned from the look of plates you confirm. About 5 or more per emirate gives reliable results.</p>
     <table><thead><tr><th>Emirate</th><th>Samples</th></tr></thead><tbody>

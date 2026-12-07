@@ -43,9 +43,38 @@ def encode_jpeg(img: np.ndarray, quality: int = 90, max_width: int | None = None
     return buf.tobytes() if ok else b""
 
 
+GPU_DEVICE = "/dev/dri/renderD128"
+
+
+def provider_plans(device: str, available: list[str], gpu_present: bool,
+                   cache_dir: str | None = None) -> list[tuple[str, list]]:
+    """Execution-provider setups to try, best first.
+
+    ``device`` is the add-on option: auto | intel_gpu | openvino_cpu | cpu.
+    Every plan list ends with plain CPU so a missing GPU driver never stops the add-on.
+    """
+    plans: list[tuple[str, list]] = []
+    has_ov = "OpenVINOExecutionProvider" in available
+
+    def ov(dev: str) -> tuple[str, list]:
+        opts = {"device_type": dev}
+        if cache_dir and dev == "GPU":
+            opts["cache_dir"] = cache_dir  # compiled GPU kernels survive restarts
+        return f"openvino-{dev.lower()}", [("OpenVINOExecutionProvider", opts), "CPUExecutionProvider"]
+
+    if device != "cpu" and has_ov:
+        if device == "intel_gpu" or (device == "auto" and gpu_present):
+            plans.append(ov("GPU"))
+        plans.append(ov("CPU"))
+    plans.append(("cpu", ["CPUExecutionProvider"]))
+    return plans
+
+
 class Recognizer:
     def __init__(self, ocr_model: str, detector_model: str, detector_threshold: float,
-                 custom_model_dir: str | None = None) -> None:
+                 custom_model_dir: str | None = None, device: str = "auto",
+                 cache_dir: str | None = None) -> None:
+        import onnxruntime as ort
         from fast_alpr import ALPR  # heavy import, keep lazy for tests
 
         kwargs: dict = {
@@ -66,7 +95,30 @@ class Recognizer:
                             "using %s", custom_model_dir, ocr_model)
         kwargs.setdefault("ocr_model", ocr_model)
         log.info("Loading detector %s and OCR %s", detector_model, self.model_name)
-        self.alpr = ALPR(**kwargs)
+        plans = provider_plans(device, ort.get_available_providers(),
+                               Path(GPU_DEVICE).exists(), cache_dir)
+        self.alpr = None
+        for name, providers in plans:
+            try:
+                alpr = ALPR(**kwargs, detector_providers=providers, ocr_providers=providers)
+                # ONNX Runtime does not raise when a provider fails to start (e.g. no
+                # GPU driver): it logs an error and silently uses the CPU. Check what
+                # each model session really got.
+                wanted = providers[0] if isinstance(providers[0], str) else providers[0][0]
+                for sess in (alpr.detector.detector.model, alpr.ocr.ocr_model.model):
+                    if sess.get_providers()[0] != wanted:
+                        raise RuntimeError(f"{wanted} did not start")
+                # Run once: GPU plugins can fail only at first inference.
+                alpr.predict(np.zeros((384, 640, 3), np.uint8))
+                alpr.ocr.predict(np.full((64, 128, 3), 255, np.uint8))
+                self.alpr, self.device = alpr, name
+                break
+            except Exception as exc:  # noqa: BLE001
+                log.warning("Inference device %s unavailable (%s), trying the next one",
+                            name, str(exc).splitlines()[0][:200])
+        if self.alpr is None:
+            raise RuntimeError("Could not initialise the plate models on any device")
+        log.info("Running models on: %s", self.device)
         self._last_number = ""
         self._lock = threading.Lock()  # ONNX sessions are fine, but keep CPU use bounded
 

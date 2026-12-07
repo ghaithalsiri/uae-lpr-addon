@@ -43,6 +43,9 @@ configuration:
     description: cct-s is more accurate, cct-xs is faster (good for Raspberry Pi).
   detector_threshold:
     name: Plate detector threshold
+  inference_device:
+    name: Inference device
+    description: "auto = Intel GPU via OpenVINO if present, else OpenVINO on CPU, else plain CPU. Falls back automatically. (The Coral stays with Frigate.)"
   custom_model:
     name: Use custom UAE OCR model
     description: Load a fine-tuned .onnx + .yaml from /share/uae_lpr/models/ (see the Learning tab).

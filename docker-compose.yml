@@ -4,6 +4,8 @@ services:
   uae-lpr:
     build: ./uae_lpr
     restart: unless-stopped
+    devices:
+      - /dev/dri:/dev/dri       # Intel iGPU for OpenVINO (remove if you have none)
     ports:
       - "8099:8099"
     volumes:

@@ -11,8 +11,19 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /opt/uae_lpr
+# Intel GPU compute runtime for OpenVINO (x86 only). Optional: if it is not
+# available the add-on still runs, using OpenVINO on the CPU.
+RUN if [ "$(uname -m)" = "x86_64" ]; then \
+        apt-get update \
+        && (apt-get install -y --no-install-recommends intel-opencl-icd ocl-icd-libopencl1 \
+            || echo "WARNING: Intel OpenCL runtime not installed; Intel GPU inference disabled") \
+        && rm -rf /var/lib/apt/lists/*; \
+    fi
+
 COPY requirements.txt .
-RUN pip install -r requirements.txt
+RUN pip install -r requirements.txt \
+    && if [ "$(uname -m)" = "x86_64" ]; then pip install onnxruntime-openvino==1.24.1; \
+       else pip install "onnxruntime>=1.20"; fi
 
 # Bake the default models into the image so the add-on works offline.
 RUN python -c "from fast_alpr import ALPR; \
@@ -23,4 +34,4 @@ COPY app ./app
 EXPOSE 8099
 CMD ["python", "-m", "app.main"]
 
-LABEL io.hass.type="addon" io.hass.version="0.1.0"
+LABEL io.hass.type="addon" io.hass.version="0.2.0"

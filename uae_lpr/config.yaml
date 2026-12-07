@@ -1,5 +1,5 @@
 name: UAE Plate Recognition
-version: "0.1.0"
+version: "0.2.0"
 slug: uae_lpr
 description: Self-learning UAE licence plate recognition for Frigate (emirate, code and number)
 url: https://github.com/ghaithalsiri/uae-lpr-addon
@@ -15,6 +15,11 @@ panel_icon: mdi:car-search
 panel_title: UAE Plates
 services:
   - mqtt:need
+# Intel iGPU (Quick Sync / OpenVINO). Missing devices are skipped by the Supervisor.
+video: true
+devices:
+  - /dev/dri/renderD128
+  - /dev/dri/card0
 map:
   - share:rw
 options:
@@ -38,6 +43,7 @@ options:
   auto_learn: true
   ocr_model: cct-s-v2-global-model
   detector_threshold: 0.35
+  inference_device: auto
   custom_model: false
   known_plates: []
   keep_days: 30
@@ -61,6 +67,7 @@ schema:
   auto_learn: bool
   ocr_model: list(cct-s-v2-global-model|cct-xs-v2-global-model|cct-s-v1-global-model|global-plates-mobile-vit-v2-model)
   detector_threshold: float(0.05,0.95)
+  inference_device: list(auto|intel_gpu|openvino_cpu|cpu)
   custom_model: bool
   known_plates:
     - plate: str

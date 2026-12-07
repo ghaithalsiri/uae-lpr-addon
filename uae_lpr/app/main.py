@@ -43,7 +43,8 @@ def main() -> None:
 
     recognizer = Recognizer(
         settings.ocr_model, settings.detector_model, float(settings.detector_threshold),
-        str(settings.custom_model_dir) if settings.custom_model else None)
+        str(settings.custom_model_dir) if settings.custom_model else None,
+        device=settings.inference_device, cache_dir=str(settings.data_dir / "openvino_cache"))
     processor = Processor(settings, storage, knowledge, classifier, recognizer)
     bridge = Bridge(settings, processor, resolve_mqtt(settings))
     bridge.start()

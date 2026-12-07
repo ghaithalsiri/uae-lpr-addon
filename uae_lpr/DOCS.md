@@ -89,9 +89,46 @@ The raw JSON is also published on `uae_lpr/detection`.
 | `min_confidence` | 0.55 | Reads below this are only kept for review |
 | `known_plate_max_distance` | 1.0 | About one wrong character is tolerated when snapping to a registered plate |
 | `default_emirate` | – | e.g. `DXB` if most cars you see are from Dubai |
+| `inference_device` | `auto` | `auto`, `intel_gpu`, `openvino_cpu` or `cpu`; falls back automatically |
 | `ocr_model` | `cct-s-v2-global-model` | `cct-xs-…` is roughly 3× faster (Raspberry Pi) and less accurate |
 | `known_plates` | – | `- plate: "DXB A 12345"` / `name: "My car"` |
 | `mqtt_*` | auto | Leave empty to use the Mosquitto add-on |
+
+## Hardware: Intel mini PC with Quick Sync and a Coral
+
+The common setup splits the work like this:
+
+| Hardware | Used by | For |
+|---|---|---|
+| **Google Coral** | Frigate | Object detection (cars, people) |
+| **Intel iGPU, video decode** (Quick Sync) | Frigate | Decoding camera streams |
+| **Intel iGPU, compute** (OpenVINO) | this add-on | Plate detection and OCR |
+
+* `inference_device: auto` (the default) uses the Intel iGPU through OpenVINO when
+  `/dev/dri/renderD128` exists. If the GPU can't start, it falls back to OpenVINO on the
+  CPU, which is about 1.8× faster than plain CPU with identical reads, and then to plain CPU.
+  The **Learning** tab and the add-on log show which device is in use
+  (`Running models on: openvino-gpu`).
+* The **Coral stays with Frigate.** An Edge TPU serves one program at a time, and Frigate
+  needs it. These plate models are not compiled for the Edge TPU either.
+* Sharing the iGPU with Frigate's Quick Sync decoding is fine: they use different parts of
+  the chip.
+* On the first start with the GPU, OpenVINO compiles the models, which takes 10–60 s. The
+  result is cached in `/data/openvino_cache`, so later starts are fast.
+
+A matching Frigate configuration:
+
+```yaml
+detectors:
+  coral:
+    type: edgetpu
+    device: usb        # or: pci for an M.2 / PCIe Coral
+ffmpeg:
+  hwaccel_args: preset-vaapi   # Intel Quick Sync decoding
+mqtt:
+  enabled: true
+  host: core-mosquitto
+```
 
 ## Camera tips
 

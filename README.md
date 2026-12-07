@@ -4,7 +4,8 @@ Self-learning licence plate recognition for **UAE plates**. It reads plates from
 cameras and returns the emirate, the category code and the number (`Dubai A 12345`,
 `Abu Dhabi 14 52731`, `Sharjah 3 77120`). It learns from every read you confirm or correct.
 
-* Runs locally on CPU (ONNX), about 30–110 ms per frame on x86. No cloud and no subscription.
+* Runs locally: on an Intel iGPU through OpenVINO, or on the CPU (about 40–110 ms per frame
+  on x86). No cloud and no subscription. A Coral stays free for Frigate.
 * Understands the UAE plate grammar: letter codes, Abu Dhabi and Sharjah numeric codes, and
   1–5 digit numbers. It also re-reads the white-on-red category box that generic models skip.
 * Learns your cameras: remembers misreads and character confusions, matches against plates

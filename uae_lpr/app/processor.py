@@ -336,5 +336,6 @@ class Processor:
             "emirate_samples": self.classifier.counts(),
             "emirates": EMIRATES,
             "ocr_model": getattr(self.recognizer, "model_name", None),
+            "inference_device": getattr(self.recognizer, "device", None),
             **self.storage.stats(),
         }

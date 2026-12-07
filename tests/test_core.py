@@ -118,6 +118,22 @@ def test_emirate_classifier_learns_colours():
     assert clf.predict(None, {"DXB"}) == ("DXB", 1.0)
 
 
+# ------------------------------------------------------------ device choice
+def test_provider_plans():
+    from app.recognizer import provider_plans
+    ov = ["OpenVINOExecutionProvider", "CPUExecutionProvider"]
+    names = lambda plans: [n for n, _ in plans]  # noqa: E731
+    assert names(provider_plans("auto", ov, gpu_present=True)) == ["openvino-gpu", "openvino-cpu", "cpu"]
+    assert names(provider_plans("auto", ov, gpu_present=False)) == ["openvino-cpu", "cpu"]
+    assert names(provider_plans("intel_gpu", ov, gpu_present=False)) == ["openvino-gpu", "openvino-cpu", "cpu"]
+    assert names(provider_plans("cpu", ov, gpu_present=True)) == ["cpu"]
+    assert provider_plans("cpu", ov, True)[0][1] == ["CPUExecutionProvider"]  # not OpenVINO
+    # No OpenVINO build (e.g. Raspberry Pi): always plain CPU.
+    assert names(provider_plans("intel_gpu", ["CPUExecutionProvider"], gpu_present=True)) == ["cpu"]
+    gpu = provider_plans("auto", ov, True, cache_dir="/data/c")[0][1]
+    assert gpu[0] == ("OpenVINOExecutionProvider", {"device_type": "GPU", "cache_dir": "/data/c"})
+
+
 # ----------------------------------------------------------------- pipeline
 class StubRecognizer:
     model_name = "stub"

@@ -29,6 +29,7 @@ DEFAULTS: dict = {
     "ocr_model": "cct-s-v2-global-model",
     "detector_model": "yolo-v9-t-384-license-plate-end2end",
     "detector_threshold": 0.35,
+    "inference_device": "auto",
     "custom_model": False,
     "known_plates": [],
     "keep_days": 30,
