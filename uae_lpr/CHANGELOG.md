@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.7
+- Startup check: the log says whether Frigate is reachable, lists Frigate's cameras,
+  warns about camera names that don't exist, and confirms pictures are received.
+- Each vehicle event is logged ("car detected, reading plates" and the result, or
+  "no plate found").
+
 ## 0.2.6
 - Remembers the inference device that worked and tries it first on later starts, so the
   GPU errors from failed attempts are no longer printed on every start. All devices are

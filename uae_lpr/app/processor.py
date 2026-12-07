@@ -117,6 +117,7 @@ class Processor:
             st = self.events.get(event_id)
             if st is None:
                 st = self.events[event_id] = EventState(event_id, camera, label)
+                log.info("%s [%s] %s detected, reading plates", camera, event_id, label)
             st.last_update = time.time()
             return st
 
@@ -153,8 +154,14 @@ class Processor:
     def end_event(self, event_id: str) -> None:
         with self._lock:
             st = self.events.pop(event_id, None)
-        if st is not None:
-            self._maybe_publish(st, final=True)
+        if st is None:
+            return
+        if st.voter.result() is None:
+            log.info("%s [%s] ended: no plate found in %d frame(s)%s", st.camera, event_id,
+                     st.frames_analysed, "" if st.frames_analysed else
+                     " (no frames analysed: check that Frigate is reachable)")
+            return
+        self._maybe_publish(st, final=True)
 
     def sweep(self, max_age: float = 180.0) -> None:
         """Finalise events Frigate never ended (restarts, dropped messages)."""

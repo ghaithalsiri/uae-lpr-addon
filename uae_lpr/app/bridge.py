@@ -59,6 +59,10 @@ class FrigateClient:
                 log.debug("Frigate fetch %s failed: %s", path, exc)
         return None
 
+    def cameras(self) -> list[str]:
+        """Camera names from Frigate's config (raises if Frigate is unreachable)."""
+        return sorted(json.loads(self._get("/api/config")).get("cameras", {}))
+
     def _post(self, path: str, body: dict) -> None:
         req = urllib.request.Request(
             f"{self.base}{path}", data=json.dumps(body).encode(),
@@ -128,6 +132,32 @@ class Bridge:
         self.client.loop_start()
         threading.Thread(target=self._worker, name="lpr-worker", daemon=True).start()
         threading.Thread(target=self._sweeper, name="lpr-sweeper", daemon=True).start()
+        threading.Thread(target=self._check_frigate, name="frigate-check", daemon=True).start()
+
+    def _check_frigate(self) -> None:
+        """Log once whether Frigate is reachable and the configured cameras exist."""
+        url, warned = self.s.frigate_url, False
+        while True:
+            try:
+                names = self.frigate.cameras()
+                break
+            except Exception as exc:  # noqa: BLE001
+                if not warned:
+                    log.warning("Cannot reach Frigate at %s (%s). Check frigate_url; "
+                                "retrying every 60 s", url, exc)
+                    warned = True
+                time.sleep(60)
+        log.info("Frigate reachable at %s. Frigate cameras: %s", url, ", ".join(names) or "none")
+        for cam in sorted(self.cameras) if self.cameras else names:
+            if cam not in names:
+                log.warning("Camera '%s' is not a Frigate camera. Use one of: %s",
+                            cam, ", ".join(names))
+                continue
+            img = self.frigate.image(cam, "", "latest")
+            if img is None:
+                log.warning("%s: could not get a picture from Frigate", cam)
+            else:
+                log.info("%s: OK, receiving pictures (%dx%d)", cam, img.shape[1], img.shape[0])
 
     def stop(self) -> None:
         try:
