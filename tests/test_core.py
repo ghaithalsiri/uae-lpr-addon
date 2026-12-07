@@ -147,6 +147,8 @@ class StubRecognizer:
 
     def recognize(self, image, roi=None, roi_is_plate=False):
         item = self.queue.pop(0)
+        if item is None:  # detector found no plate
+            return []
         text, conf = item[:2]
         region, rconf = item[2:] if len(item) > 2 else (None, 0.0)
         crop = np.full((40, 160, 3), 240, np.uint8)
@@ -204,6 +206,7 @@ def test_missing_code_with_exact_number_is_trusted(pipeline):
     proc.add_image("evz", "gate", "car", IMG)
     r = published[-1]
     assert r["known"] and r["key"] == "DXB A 12345"
+    assert r["match"] == "number"  # shown as "number match", not "fuzzy"
 
 
 def test_unknown_plate_needs_votes_then_learns(pipeline):
@@ -375,3 +378,15 @@ def test_camera_names_ignore_case():
     assert b._wanted("Driveway") and b._wanted("driveway") and not b._wanted("Doorbell")
     b._camera_keys = set()
     assert b._wanted("anything")  # no cameras configured: all cameras
+
+
+def test_frigate_text_only_read_publishes_car_image(pipeline):
+    proc, rec, _ = pipeline
+    images = []
+    proc.publishers[:] = [lambda result, img: images.append((result, img))]
+    rec.queue = [None]  # our detector misses the plate; Frigate's LPR reads it
+    proc.add_image("evf", "gate", "car", IMG, (100, 100, 500, 400))
+    proc.add_frigate_text("evf", "gate", "car", "12345", 0.9)
+    result, img = images[-1]
+    assert result["known"] and result["match"] == "number"
+    assert img and img[:2] == b"\xff\xd8"  # the car picture (JPEG) instead of nothing

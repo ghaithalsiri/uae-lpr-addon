@@ -141,13 +141,20 @@ class Processor:
         frames = self.analyse_image(image, roi, roi_is_plate)
         log.debug("event %s frame %d: %s (%.0f ms)", event_id, st.frames_analysed,
                   [f.raw_text for f in frames], (time.perf_counter() - t0) * 1000)
+        # Keep a picture of the car even when no plate is found in this frame: it is
+        # shown in the UI and HA when only Frigate's LPR text reads the plate.
+        if st.vehicle_jpeg is None and roi is not None:
+            x1, y1, x2, y2 = [int(v) for v in roi]
+            if roi_is_plate:  # Frigate's plate box: widen it to show the car around it
+                w, h = x2 - x1, y2 - y1
+                x1, x2, y1, y2 = x1 - 2 * w, x2 + 2 * w, y1 - 4 * h, y2 + 2 * h
+            crop = image[max(0, y1):max(0, y2), max(0, x1):max(0, x2)]
+            if crop.size:
+                st.vehicle_jpeg = encode_jpeg(crop, 80, max_width=640)
         if not frames:
             return
         # One vehicle per Frigate event: keep the most confident plate in the box.
         best = max(frames, key=lambda f: f.ocr_confidence)
-        if st.vehicle_jpeg is None and roi is not None and not roi_is_plate:
-            x1, y1, x2, y2 = [int(v) for v in roi]
-            st.vehicle_jpeg = encode_jpeg(image[max(0, y1):y2, max(0, x1):x2], 80, max_width=640)
         st.voter.add(best)
         self._maybe_publish(st, final=False)
 
@@ -204,14 +211,17 @@ class Processor:
         # read the plate exactly, a misread you confirmed before (alias), or the
         # exact number with the code simply not read (common on Dubai plates).
         trusted = False
+        via = vote.match.via if vote.match else None
         if known is not None and known.source in TRUSTED_SOURCES:
             for fr in frames or [vote.best_frame]:
                 m = fr.match
                 if m is None or m.known.plate.key != known.plate.key:
                     continue
-                if m.via in ("exact", "alias") or normalize(fr.raw_text) == known.plate.number:
-                    trusted = True
+                if m.via in ("exact", "alias"):
+                    trusted, via = True, m.via
                     break
+                if normalize(fr.raw_text) == known.plate.number:
+                    trusted, via = True, "number"  # exact number, code not read
         return {
             **plate.to_dict(),
             "confidence": round(vote.score, 3),
@@ -220,7 +230,7 @@ class Processor:
             "frames": vote.frames,
             "raw": vote.best_frame.raw_text,
             "ocr_source": vote.best_frame.source,
-            "match": vote.match.via if vote.match else None,
+            "match": via,
             "match_distance": round(vote.match.distance, 2) if vote.match else None,
             "known": trusted,
             "seen_before": known is not None,
@@ -284,7 +294,8 @@ class Processor:
                      " (revised)" if result["revised"] else "")
             for pub in self.publishers:
                 try:
-                    pub(result, crop_frame.crop_jpeg)
+                    # No plate crop (e.g. only Frigate's LPR text was read): show the car.
+                    pub(result, crop_frame.crop_jpeg or st.vehicle_jpeg)
                 except Exception:  # noqa: BLE001
                     log.exception("publisher failed")
         elif final and not confident:

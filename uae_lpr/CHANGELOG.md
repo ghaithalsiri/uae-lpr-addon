@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.9
+- Plate image entities always get a picture: when no plate crop exists (for example only
+  Frigate's LPR text read the plate), the car picture is published instead. Before this,
+  the image entities could stay empty.
+- The car picture is kept even for frames where no plate was found.
+- A trusted plate read with the exact number but no code is labelled `number` match
+  instead of `fuzzy` (it was already `known: true`).
+
 ## 0.2.8
 - Camera names in `cameras` are matched without regard to case (`driveway` matches
   Frigate's `Driveway`).
