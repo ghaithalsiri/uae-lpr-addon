@@ -83,6 +83,18 @@ class FrigateClient:
                     "recognizedLicensePlateScore": self._score(score)})
 
 
+def camera_names(cameras) -> set[str]:
+    """Frigate camera names; Home Assistant entity IDs ("camera.driveway") are accepted."""
+    names = set()
+    for c in cameras or []:
+        if c is None:
+            continue
+        c = str(c).strip().removeprefix("camera.")
+        if c:
+            names.add(c)
+    return names
+
+
 class Bridge:
     def __init__(self, settings, processor: Processor, mqtt_conf: dict) -> None:
         self.s = settings
@@ -90,7 +102,7 @@ class Bridge:
         self.frigate = FrigateClient(settings.frigate_url)
         self.prefix = settings.mqtt_topic_prefix
         self.fprefix = settings.frigate_topic_prefix
-        self.cameras = set(settings.cameras or [])
+        self.cameras = camera_names(settings.cameras)
         self.labels = set(settings.labels or [])
         self.jobs: queue.Queue = queue.Queue(maxsize=32)
         self._announced: set[str] = set()

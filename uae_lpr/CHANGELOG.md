@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.4
+- `cameras` also accepts Home Assistant camera entity IDs: `camera.driveway` is treated
+  as the Frigate camera `driveway`.
+
 ## 0.2.3
 - Fix install failure on current Supervisor versions ("apt-get: not found", exit code 127).
   The Supervisor ignored `build.yaml` and built on its Alpine base image. The Debian base

@@ -82,7 +82,7 @@ The raw JSON is also published on `uae_lpr/detection`.
 | Option | Default | Notes |
 |---|---|---|
 | `frigate_url` | `http://ccab4aaf-frigate:5000` | Frigate add-on API. The full-access variant is `http://ccab4aaf-frigate-fa:5000`. |
-| `cameras` | all | Frigate camera names to process |
+| `cameras` | all | Frigate camera names to process (`driveway`; `camera.driveway` also works) |
 | `labels` | car, motorcycle, bus, license_plate | |
 | `image_source` | `latest` | `snapshot` uses Frigate's best snapshot instead |
 | `max_frames_per_event` / `min_frame_interval` | 8 / 0.7 s | CPU vs. accuracy |

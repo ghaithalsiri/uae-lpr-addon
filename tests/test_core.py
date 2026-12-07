@@ -341,3 +341,10 @@ def test_mqtt_inputs_are_escaped():
     assert _q("../../api/config") == "..%2F..%2Fapi%2Fconfig"
     assert _slug("gate/#") == "gate"
     assert "+" not in _slug("cam+1") and "/" not in _slug("a/b")
+
+
+
+def test_camera_entity_ids_are_accepted():
+    from app.bridge import camera_names
+    assert camera_names(["camera.driveway", "gate", " ", None]) == {"driveway", "gate"}
+    assert camera_names(None) == set()
