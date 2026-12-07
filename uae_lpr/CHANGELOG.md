@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.4
+- If the app is still showing an old cached page, saving a fix now says "This page is out
+  of date… reload" instead of the misleading "Plate number must be 1-5 digits".
+
 ## 0.3.3
 - The panel page is never cached, so the Home Assistant app always loads the current UI
   after an update (an old cached page kept the 0.3.1 Fix bug alive).

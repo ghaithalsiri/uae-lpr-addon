@@ -305,6 +305,9 @@ async def test_web_api(pipeline, aiohttp_client):
     assert "no-store" in page.headers["Cache-Control"]  # HA app must not keep an old UI
     html = await page.text()
     assert "{{VERSION}}" not in html and 'class="f-num"' in html
+    # An old cached page posts corrections without a number: say "reload".
+    old = await client.post("/api/reads/1/correct", json={"remember": False, "name": ""})
+    assert old.status == 409 and "out of date" in await old.text()
     rec.queue = [("D4321", 0.9)] * 3
     for _ in range(3):
         proc.add_image("ev9", "gate", "car", IMG)

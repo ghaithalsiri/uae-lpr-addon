@@ -25,6 +25,11 @@ MAX_TEST_PIXELS = 40_000_000
 
 
 def _plate_from_body(body: dict) -> Plate:
+    if "number" not in body:
+        # Pages from 0.3.1 and older read the plate badge instead of the form and send
+        # no number at all; the browser is showing a cached copy of the old page.
+        raise web.HTTPConflict(text="This page is out of date. Close and reopen the "
+                               "Home Assistant app (or reload the page), then try again.")
     emirate = (body.get("emirate") or UNKNOWN).upper()
     if emirate not in EMIRATES:
         emirate = UNKNOWN
