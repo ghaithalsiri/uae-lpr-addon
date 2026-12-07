@@ -135,6 +135,14 @@ class Storage:
             "SELECT * FROM reads WHERE status IN ('confirmed','corrected') ORDER BY ts"
         )
 
+    def delete_read(self, read_id: int) -> bool:
+        if not self._query("SELECT id FROM reads WHERE id=?", (read_id,)):
+            return False
+        for kind in ("plate", "vehicle"):
+            self.crop_path(read_id, kind).unlink(missing_ok=True)
+        self._exec("DELETE FROM reads WHERE id=?", (read_id,))
+        return True
+
     def purge(self, keep_days: int) -> int:
         """Delete old unverified reads (verified ones are training data)."""
         cutoff = time.time() - keep_days * 86400

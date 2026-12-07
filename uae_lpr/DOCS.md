@@ -33,7 +33,8 @@ Frigate (MQTT events) ──► frame from Frigate API ──► plate detector 
 ## What it learns
 
 Open the **UAE Plates** panel in the sidebar. Each read has three buttons: **✓ Correct**,
-**✎ Fix**, and **✗ Not a plate**. Each answer feeds four kinds of learning:
+**✎ Fix**, and **✗ Not a plate**. **🗑 Delete** (tap twice) removes a read and its
+pictures without teaching anything. Each answer feeds four kinds of learning:
 
 | What | Effect |
 |---|---|

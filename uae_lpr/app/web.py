@@ -125,6 +125,12 @@ def build_app(processor: Processor, run_in_thread) -> web.Application:
         p.register_plate(plate, b.get("name", ""))
         return web.json_response({"ok": True, "key": plate.key})
 
+    @routes.delete(r"/api/reads/{id:\d+}")
+    async def del_read(req):
+        if not p.delete_read(int(req.match_info["id"])):
+            raise web.HTTPNotFound(text="Read not found")
+        return web.json_response({"ok": True})
+
     @routes.delete("/api/known")
     async def del_known(req):
         p.unregister_plate(req.query["key"])

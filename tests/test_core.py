@@ -330,6 +330,13 @@ async def test_web_api(pipeline, aiohttp_client):
     assert zipped.status == 200 and len(await zipped.read()) > 100
     html = await client.get("/")
     assert "UAE Plate Recognition" in await html.text()
+    # Delete: the read and its pictures are gone; learning from it stays.
+    assert proc.storage.crop_path(rid, "plate").exists()
+    assert (await client.delete(f"/api/reads/{rid}")).status == 200
+    assert not proc.storage.crop_path(rid, "plate").exists()
+    assert (await client.get(f"/api/reads/{rid}/plate.jpg")).status == 404
+    assert (await client.delete(f"/api/reads/{rid}")).status == 404
+    assert "FUJ D 4321" in {k["key"] for k in await (await client.get("/api/known")).json()}
 
 
 async def test_web_security(pipeline, aiohttp_client, monkeypatch):
@@ -343,6 +350,7 @@ async def test_web_security(pipeline, aiohttp_client, monkeypatch):
     # CSRF: a state-changing call without the custom header is refused.
     client = await aiohttp_client(build_app(proc, run_in_thread))
     assert (await client.post("/api/known", json={"plate": "DXB Z 1"})).status == 403
+    assert (await client.delete("/api/reads/1")).status == 403
     assert (await client.get("/api/known")).status == 200
     # Under the Supervisor only the ingress gateway may connect (tests come from 127.0.0.1).
     monkeypatch.setenv("SUPERVISOR_TOKEN", "x")

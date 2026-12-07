@@ -359,6 +359,10 @@ class Processor:
         same = (read["code"], read["number"], read["emirate"]) == (plate.code, plate.number, plate.emirate)
         return self._learn_read(read, plate, "confirmed" if same else "corrected", remember, name)
 
+    def delete_read(self, read_id: int) -> bool:
+        """Remove a read and its pictures. What was already learned from it stays."""
+        return self.storage.delete_read(read_id)
+
     def reject(self, read_id: int) -> None:
         self.storage.update_read(read_id, status="rejected")
 

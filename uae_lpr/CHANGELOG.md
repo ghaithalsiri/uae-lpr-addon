@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.5
+- **🗑 Delete** button on every read (Review and History): tap twice to delete the read
+  and its pictures. What the add-on already learned from it is kept; registered plates
+  are not affected.
+
 ## 0.3.4
 - If the app is still showing an old cached page, saving a fix now says "This page is out
   of date… reload" instead of the misleading "Plate number must be 1-5 digits".

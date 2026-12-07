@@ -121,6 +121,7 @@ function readCard(r) {
       <button class="btn primary" data-a="confirm">✓ Correct</button>
       <button class="btn" data-a="edit">✎ Fix</button>
       <button class="btn danger" data-a="reject">✗ Not a plate</button>
+      <button class="btn danger" data-a="delete" title="Delete this read and its pictures">🗑 Delete</button>
     </div>
     <div class="edit">
       <select class="f-em">${emirateOptions(r.emirate)}</select>
@@ -139,6 +140,16 @@ function readCard(r) {
       if (a === "cancel") return el.classList.remove("editing");
       if (a === "confirm") { await post(`api/reads/${r.id}/confirm`); toast("Confirmed. Learned from this read."); }
       if (a === "reject") { await post(`api/reads/${r.id}/reject`); toast("Marked as not a plate"); }
+      if (a === "delete") {
+        // Two taps instead of confirm(): dialogs don't always work in the HA app.
+        if (!e.target.dataset.armed) {
+          e.target.dataset.armed = "1"; e.target.textContent = "Tap again to delete";
+          setTimeout(() => { delete e.target.dataset.armed; e.target.textContent = "🗑 Delete"; }, 3000);
+          return;
+        }
+        await api(`api/reads/${r.id}`, { method: "DELETE" }); toast("Deleted");
+        el.remove(); return;
+      }
       if (a === "save") {
         await post(`api/reads/${r.id}/correct`, {
           emirate: $(".f-em", el).value, code: $(".f-code", el).value, number: $(".f-num", el).value,
