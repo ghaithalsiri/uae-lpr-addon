@@ -179,10 +179,23 @@ class Knowledge:
         without the code it can't say which one it is."""
         return len(self.plates_with_number(ocr_text)) > 1
 
+    def shares_number(self, plate: Plate) -> bool:
+        """Another registered plate has the same number with a different code."""
+        with self._lock:
+            return sum(1 for kp in self.known.values() if kp.plate.number == plate.number) > 1
+
+    def code_unreadable_for(self, ocr_text: str, plate: Plate) -> bool:
+        """The read has no letters, so it can't tell ``plate`` from a registered plate
+        with the same number and another letter code (A 12345 vs B 12345)."""
+        return not any(c.isalpha() for c in normalize(ocr_text)) and self.shares_number(plate)
+
     def lookup_alias(self, ocr_text: str) -> Plate | None:
         if self.number_is_ambiguous(ocr_text):
             return None
-        return self.aliases.get(normalize(ocr_text))
+        alias = self.aliases.get(normalize(ocr_text))
+        if alias is not None and self.code_unreadable_for(ocr_text, alias):
+            return None  # e.g. a learned "62345 -> B 12345" can't rule out A 12345
+        return alias
 
     def match_known(self, ocr_text: str, emirate: str = UNKNOWN) -> Match | None:
         """Find the registered plate this OCR text most likely is."""
@@ -214,6 +227,8 @@ class Knowledge:
         best_d, best = scored[0]
         if best_d == 0:
             return Match(best, 0.0, "exact")
+        if self.code_unreadable_for(text, best.plate):
+            return None  # a near miss without letters can't pick between same-number plates
         # Short plates (e.g. "A 1") are too easy to hit by accident.
         limit = self.max_distance if len(best.plate.compact) >= 4 else self.max_distance / 2
         if best_d > limit:

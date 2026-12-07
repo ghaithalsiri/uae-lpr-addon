@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1
+- Same-number plates: a learned misread (e.g. `62345 → B 12345`) or a near miss without
+  any letters no longer picks one of several registered plates that share the number.
+
 ## 0.3.0
 - **Fix:** when two registered plates share a number (e.g. `A 12345` and `B 12345`) and
   only the number was read, the add-on used to pick one of them (via a learned misread or

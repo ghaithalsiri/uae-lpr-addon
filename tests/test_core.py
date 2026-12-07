@@ -425,3 +425,21 @@ def test_near_miss_between_two_same_number_plates_is_refused():
     assert k.match_known("12345") is None
     assert k.match_known("62345") is None  # equally close to both
     assert k.match_known("B12345").known.name == "Car 2"
+
+
+def test_learned_misread_cannot_pick_between_same_number_plates(pipeline):
+    # The user corrected "62345" to B 12345 once. A later "62345" may just as well be
+    # A 12345 (same number, the code is never read), so it must not be trusted.
+    proc, rec, published = pipeline
+    proc.knowledge.add_known(KnownPlate(Plate("B", "12345", "DXB"), "Car 2", "user"))
+    proc.knowledge.add_alias("62345", Plate("B", "12345", "DXB"))
+    proc.knowledge.confusion.add("6", "1", 20)  # even a strongly learned confusion
+    rec.queue = [("62345", 0.9)] * 3
+    for _ in range(3):
+        proc.add_image("evx", "gate", "car", IMG)
+    proc.end_event("evx")
+    assert all(not r["known"] for r in published)
+    assert proc.knowledge.match_known("62345") is None
+    # With only one plate on that number, the learned misread still helps.
+    proc.knowledge.remove_known("DXB A 12345")
+    assert proc.knowledge.match_known("62345").known.name == "Car 2"

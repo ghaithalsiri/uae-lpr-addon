@@ -79,6 +79,11 @@ class Processor:
             m = self.knowledge.match_known(probe)
             if m and (match is None or m.distance < match.distance):
                 match = m
+        # Grammar-fixed candidates can turn a digit into a code letter; the raw text
+        # decides whether a code was really read.
+        if match is not None and match.via != "exact" and \
+                self.knowledge.code_unreadable_for(text, match.known.plate):
+            match = None
         if not cands and match is None:
             return None
         features = None
