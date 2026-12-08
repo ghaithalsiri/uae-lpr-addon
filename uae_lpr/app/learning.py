@@ -252,7 +252,8 @@ class FrameRead:
     match: Match | None = None
     region: str | None = None  # emirate predicted by a custom UAE OCR model
     region_confidence: float = 0.0
-    red_mark: float | None = None  # share of the plate covered by red (emirate.red_mark)
+    red_mark: float | None = None  # share of the plate covered by red (emirate.red_marks)
+    red_shape: str | None = None  # "logo" (Abu Dhabi) or "word" (Ajman)
 
 
 @dataclass

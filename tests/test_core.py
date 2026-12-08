@@ -7,7 +7,8 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "uae_lpr"))
 
 from app.config import DEFAULTS, Settings  # noqa: E402
-from app.emirate import EmirateClassifier, plate_features, red_mark, red_mark_emirate  # noqa: E402
+from app.emirate import (  # noqa: E402
+    EmirateClassifier, plate_features, red_mark, red_mark_emirate, red_marks)
 from app.learning import ConfusionModel, Knowledge, KnownPlate, align  # noqa: E402
 from app.processor import Processor  # noqa: E402
 from app.recognizer import RawRead  # noqa: E402
@@ -496,7 +497,7 @@ async def test_rename_api(pipeline, aiohttp_client):
 
 
 # ------------------------------------------------------- plate design (red marks)
-def _plate_crop(red=False, car=(60, 60, 60)):
+def _plate_crop(red=False, car=(60, 60, 60), logo=False):
     """A padded plate crop: car body around a white plate with black digits and,
     for Ajman / Abu Dhabi, red writing on the right."""
     img = np.full((56, 224, 3), car, np.uint8)
@@ -504,7 +505,16 @@ def _plate_crop(red=False, car=(60, 60, 60)):
     for x in range(70, 150, 16):
         img[16:40, x:x + 9] = (25, 25, 25)  # digits
     if red:
-        img[18:36, 158:186] = (40, 40, 210)  # red "AJMAN" (BGR)
+        img[18:36, 158:186] = (40, 40, 210)  # red writing (BGR)
+    if logo:
+        img[14:34, 40:58] = (44, 38, 214)  # Abu Dhabi's red logo: a compact blob
+    return img
+
+
+def _ajman_crop():
+    img = _plate_crop()
+    for x in range(152, 186, 7):  # the letters of a wide red word
+        img[36:44, x:x + 5] = (40, 40, 210)
     return img
 
 
@@ -550,3 +560,32 @@ def test_red_plate_design_sets_the_emirate(pipeline):
     for _ in range(3):
         proc.add_image("ev-dxb", "gate", "car", IMG)
     assert published[-1]["key"] == "DXB K 31642"
+
+
+def test_red_shape_tells_abu_dhabi_from_ajman_without_a_code():
+    assert red_marks(_plate_crop(logo=True))[1] == "logo"
+    assert red_marks(_ajman_crop())[1] == "word"
+    all_em = {"DXB", "AUH", "SHJ", "AJM", "UAQ", "RAK", "FUJ"}
+    assert red_mark_emirate([0.05], all_em, ["logo"]) == "AUH"
+    assert red_mark_emirate([0.05], all_em, ["word"]) == "AJM"
+    assert red_mark_emirate([0.05], all_em, [None]) is None
+
+
+def test_abu_dhabi_short_plate_with_code_missed_is_not_dubai(pipeline):
+    proc, rec, published = pipeline
+    proc.s.raw["default_emirate"] = "DXB"
+    rec.crop = _plate_crop(logo=True)
+    rec.queue = [("369", 0.9)] * 3  # the OCR missed the "50"
+    for _ in range(3):
+        proc.add_image("ev-ad", "gate", "car", IMG)
+    r = published[-1] if published else proc.storage.list_reads(limit=1)[0]
+    assert r["emirate"] == "AUH"
+
+
+def test_samples_of_one_emirate_do_not_decide():
+    clf = EmirateClassifier()
+    for _ in range(8):
+        clf.add(plate_features(_plate_crop()), "DXB")
+    assert clf.visual_probs(plate_features(_plate_crop(logo=True))) == {}
+    clf.add(plate_features(_plate_crop(red=True)), "AJM")
+    assert clf.visual_probs(plate_features(_plate_crop()))

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.13
+- Abu Dhabi plates are recognised even when the OCR misses the code (common on the short
+  plate): the red logo is told apart from Ajman's red word by its shape.
+- Red on a plate is never labelled as a plain emirate (Dubai...), even by a learned guess.
+- The learned emirate check only starts once you have confirmed plates of at least two
+  emirates. Before that it said "Dubai" for everything when all your samples were Dubai.
+
 ## 0.3.12
 - Ras Al Khaimah plate redrawn from the real design: white plate, the stacked calligraphy
   logo (الخيمة rising over رأس) on the left with no English text, and a code as large as

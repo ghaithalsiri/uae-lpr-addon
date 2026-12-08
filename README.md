@@ -31,9 +31,9 @@ two-letter code is Dubai) and from the plate's look:
 | Emirate | Code | How the emirate is recognised |
 |---|---|---|
 | Dubai | 1–2 letters | Learned from confirmed reads; two-letter codes are always Dubai |
-| Abu Dhabi | number 1–50 | **Red logo**, recognised from the start |
+| Abu Dhabi | number 1–50 | **Red logo**, recognised from the start, even if the code isn't read |
 | Sharjah | number 1–4 | Learned from confirmed reads |
-| Ajman | letter | **Red "AJMAN" writing**, recognised from the start |
+| Ajman | letter | **Red "AJMAN" writing**, recognised from the start, even if the code isn't read |
 | Umm Al Quwain | letter | Learned from confirmed reads (blue logo) |
 | Ras Al Khaimah | letter | Learned from confirmed reads |
 | Fujairah | letter | Learned from confirmed reads |

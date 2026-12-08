@@ -50,12 +50,13 @@ decides:
 
 1. **Plate design (built in).** Ajman plates have red "AJMAN" writing and Abu Dhabi plates a red
    logo; no other emirate's plate has red on it. So red on the plate means Ajman for a letter
-   code and Abu Dhabi for a number code, from the very first car. Only red on the plate itself
+   code and Abu Dhabi for a number code, from the very first car. If the code wasn't read,
+   the red shape decides: a compact logo is Abu Dhabi, a wide word Ajman. Only red on the plate itself
    counts (a red car does not), the picture is white-balanced first (street lights do not
    count), and most of the event's frames must agree. Shown as `emirate via plate-design`.
 2. **Learned appearance.** For the black-on-white designs (Dubai, Sharjah, Umm Al Quwain,
-   Ras Al Khaimah, Fujairah) the add-on learns from the plates you confirm. A confident
-   learned answer wins over the plate design.
+   Ras Al Khaimah, Fujairah) the add-on learns from the plates you confirm. It starts once
+   you have confirmed plates of at least two emirates, and never overrides red on the plate.
 3. Otherwise the emirate is `UNK`, unless you set `default_emirate`.
 
 The Learning tab shows each emirate's long and short plate design next to its sample count.
