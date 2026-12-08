@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.15
+- **Live** tab: the live view of your cameras, from Frigate, with the last plate read on
+  that camera underneath. Works in the Home Assistant app (Frigate's address doesn't have
+  to be reachable from your phone). Falls back to one picture a second if the connection
+  can't keep a stream open. Only the cameras set in the options can be viewed.
+
 ## 0.3.14
 - Long Abu Dhabi plates: the code and number are no longer read as one number
   ("50369" is now `Abu Dhabi 50 369`). The number right of the red logo is read on its

@@ -87,6 +87,12 @@
   .empty { color: var(--muted); padding: 40px; text-align: center; }
   h2 { font-size: 15px; margin: 22px 0 10px; }
   .hint { color: var(--muted); font-size: 13px; max-width: 760px; }
+  .live { display: flex; flex-direction: column; gap: 12px; max-width: 960px; }
+  .live .frame { position: relative; background: #000; border-radius: 12px; overflow: hidden; aspect-ratio: 16 / 9; display: flex; align-items: center; justify-content: center; }
+  .live .frame img { width: 100%; height: 100%; object-fit: contain; display: block; }
+  .live .badge { position: absolute; top: 10px; left: 10px; background: rgba(0,0,0,.6); color: #fff; font-size: 12px; padding: 3px 9px; border-radius: 99px; }
+  .live .badge.on::before { content: "●"; color: #e53935; margin-right: 5px; }
+  .live .last { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
   #toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #222; color: #fff; padding: 9px 16px; border-radius: 8px; opacity: 0; transition: opacity .2s; pointer-events: none; }
   #toast.show { opacity: 1; }
 </style>
@@ -96,6 +102,7 @@
   <h1>🇦🇪 UAE Plate Recognition <small style="font-size:12px;opacity:.6">v{{VERSION}}</small></h1>
   <nav id="tabs">
     <button data-tab="review" class="active">Review</button>
+    <button data-tab="live">Live</button>
     <button data-tab="history">History</button>
     <button data-tab="known">Plates</button>
     <button data-tab="learning">Learning</button>
@@ -350,7 +357,55 @@ function renderTest() {
   };
 }
 
+// ---------------------------------------------------------------- live view
+let liveCam = null, liveTimers = [];
+function stopLive() {
+  liveTimers.forEach(clearInterval); liveTimers = [];
+  const img = $("#liveimg"); if (img) img.src = "";  // closes the stream
+}
+async function renderLive() {
+  const { cameras, error } = await api("api/live/cameras");
+  if (!cameras.length) {
+    $("#view").innerHTML = `<div class="empty">${esc(error || "No cameras. Set cameras in the add-on options.")}</div>`;
+    return;
+  }
+  if (!cameras.includes(liveCam)) liveCam = cameras[0];
+  const boxes = localStorage.getItem("liveBoxes") === "1";
+  $("#view").innerHTML = `<div class="live">
+    <div class="toolbar">${cameras.map(c => `<button class="btn ${c === liveCam ? "primary" : ""}" data-cam="${esc(c)}">${esc(c)}</button>`).join("")}
+      <label class="hint"><input type="checkbox" id="boxes" ${boxes ? "checked" : ""}> show Frigate's boxes</label></div>
+    <div class="frame"><img id="liveimg" alt="Live view of ${esc(liveCam)}"><span class="badge" id="livebadge">connecting…</span></div>
+    <div class="last" id="lastread"></div>
+    <p class="hint">Live from Frigate, passed through the add-on at 5 frames a second. If your connection can't keep a stream open,
+    it switches to a new picture every second. It stops after 15 minutes: tap the camera again to continue.</p></div>`;
+  $("#view").querySelectorAll("[data-cam]").forEach(b => b.onclick = () => { stopLive(); liveCam = b.dataset.cam; renderLive(); });
+  $("#boxes").onchange = (e) => { localStorage.setItem("liveBoxes", e.target.checked ? "1" : "0"); stopLive(); renderLive(); };
+  const cam = encodeURIComponent(liveCam), img = $("#liveimg"), badge = $("#livebadge");
+  let gotFrame = false;
+  const snapshots = () => {  // fallback: a fresh picture every second
+    if (tab !== "live") return;
+    badge.textContent = "snapshot every second"; badge.className = "badge";
+    const next = () => { if ($("#liveimg") === img) img.src = `api/live/${cam}/latest.jpg?t=${Date.now()}`; };
+    img.onerror = null; img.onload = null; next(); liveTimers.push(setInterval(next, 1000));
+  };
+  img.onload = () => { gotFrame = true; badge.textContent = "LIVE"; badge.className = "badge on"; };
+  img.onerror = () => { if (!gotFrame) snapshots(); };
+  img.src = `api/live/${cam}/stream?boxes=${boxes ? 1 : 0}&t=${Date.now()}`;
+  liveTimers.push(setTimeout(() => { if (!gotFrame) { img.src = ""; snapshots(); } }, 6000));
+  const last = async () => {
+    try {
+      const rows = await api(`api/reads?camera=${cam}&limit=1`);
+      const r = rows[0];
+      $("#lastread").innerHTML = r ? `<span class="hint">Last plate on ${esc(liveCam)}:</span> ${plateHtml(r.emirate, r.code, r.number)}
+        ${r.known_name ? `<b>${esc(r.known_name)}</b>` : ""} <span class="hint">${when(r.ts)}</span>` : `<span class="hint">No plates read on ${esc(liveCam)} yet.</span>`;
+    } catch (e) { /* keep the last one */ }
+  };
+  last(); liveTimers.push(setInterval(last, 5000));
+}
+document.addEventListener("visibilitychange", () => { if (tab === "live") { if (document.hidden) stopLive(); else renderLive(); } });
+
 async function render() {
+  stopLive();
   document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("active", b.dataset.tab === tab));
   try {
     if (tab === "review") await renderReads("review");
@@ -358,6 +413,7 @@ async function render() {
     if (tab === "known") await renderKnown();
     if (tab === "learning") await renderLearning();
     if (tab === "test") renderTest();
+    if (tab === "live") await renderLive();
   } catch (e) { $("#view").innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
 }
 $("#tabs").addEventListener("click", (e) => { if (e.target.dataset.tab) { tab = e.target.dataset.tab; render(); } });

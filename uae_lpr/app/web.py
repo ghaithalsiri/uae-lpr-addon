@@ -2,18 +2,21 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import csv
 import io
 import logging
 import os
+import time
 import zipfile
 from pathlib import Path
 
 import cv2
 import numpy as np
-from aiohttp import web
+from aiohttp import ClientError, ClientSession, ClientTimeout, web
 
+from .bridge import camera_names
 from .learning import EventVoter
 from .processor import Processor
 from .uae_plates import EMIRATES, UNKNOWN, Plate, is_valid_number, normalize, parse_key
@@ -231,4 +234,107 @@ def build_app(processor: Processor, run_in_thread) -> web.Application:
 
     app = web.Application(middlewares=[guard], client_max_size=20 * 1024 * 1024)
     app.add_routes(routes)
+    add_live_routes(app, p)
     return app
+
+
+# ------------------------------------------------------------------ live view
+LIVE_MAX_SECONDS = 15 * 60  # a forgotten open page doesn't stream forever
+LIVE_FPS = 5
+
+
+def add_live_routes(app: web.Application, p: Processor) -> None:
+    """Live camera view: Frigate's feed, passed through this add-on (the browser
+    can't reach Frigate's internal address). Only the cameras this add-on is set
+    up for, so it can't be used to fetch anything else from Frigate."""
+    state: dict = {"session": None, "cameras": [], "fetched": 0.0, "error": ""}
+    base = str(p.s.frigate_url).rstrip("/")
+
+    def session() -> ClientSession:
+        if state["session"] is None or state["session"].closed:
+            state["session"] = ClientSession(timeout=ClientTimeout(total=None, sock_connect=5, sock_read=20))
+        return state["session"]
+
+    async def frigate_cameras() -> list[str]:
+        if time.time() - state["fetched"] < 60 and state["cameras"]:
+            return state["cameras"]
+        try:
+            async with session().get(f"{base}/api/config", timeout=ClientTimeout(total=8)) as r:
+                r.raise_for_status()
+                state["cameras"] = sorted((await r.json(content_type=None)).get("cameras", {}))
+                state["error"] = ""
+        except (ClientError, asyncio.TimeoutError, ValueError) as exc:
+            state["error"] = f"Frigate is not reachable at {base}: {exc.__class__.__name__}"
+        state["fetched"] = time.time()
+        return state["cameras"]
+
+    async def allowed() -> list[str]:
+        """Frigate's names of the cameras set in the options (all if none are set)."""
+        frigate = await frigate_cameras()
+        wanted = {c.lower() for c in camera_names(p.s.cameras)}
+        return [c for c in frigate if not wanted or c.lower() in wanted]
+
+    async def resolve(req) -> str:
+        name = req.match_info["camera"].lower()
+        for cam in await allowed():
+            if cam.lower() == name:
+                return cam
+        raise web.HTTPNotFound(text="Unknown camera")
+
+    def height(req) -> int:
+        try:
+            return min(max(int(req.query.get("h", 720)), 180), 1080)
+        except ValueError:
+            return 720
+
+    async def cameras(_):
+        cams = await allowed()
+        return web.json_response({"cameras": cams, "error": state["error"]})
+
+    async def latest(req):
+        cam = await resolve(req)
+        url = f"{base}/api/{cam}/latest.jpg?height={height(req)}&quality=80"
+        try:
+            async with session().get(url, timeout=ClientTimeout(total=10)) as r:
+                r.raise_for_status()
+                data = await r.read()
+        except (ClientError, asyncio.TimeoutError) as exc:
+            raise web.HTTPBadGateway(text=f"Frigate: {exc.__class__.__name__}") from exc
+        return web.Response(body=data, content_type="image/jpeg",
+                            headers={"Cache-Control": "no-store"})
+
+    async def stream(req):
+        cam = await resolve(req)
+        bbox = "1" if req.query.get("boxes") == "1" else "0"
+        url = f"{base}/api/{cam}?fps={LIVE_FPS}&height={height(req)}&bbox={bbox}"
+        try:
+            upstream = await session().get(url)
+            upstream.raise_for_status()
+        except (ClientError, asyncio.TimeoutError) as exc:
+            raise web.HTTPBadGateway(text=f"Frigate: {exc.__class__.__name__}") from exc
+        ctype = upstream.headers.get("Content-Type", "")
+        if not ctype.startswith("multipart/x-mixed-replace"):
+            upstream.release()
+            raise web.HTTPBadGateway(text="Frigate did not send a live stream")
+        resp = web.StreamResponse(headers={"Content-Type": ctype, "Cache-Control": "no-store"})
+        await resp.prepare(req)
+        until = time.monotonic() + LIVE_MAX_SECONDS
+        try:
+            async for chunk in upstream.content.iter_chunked(64 * 1024):
+                await resp.write(chunk)
+                if time.monotonic() > until:
+                    break
+        except (ClientError, asyncio.TimeoutError, ConnectionResetError):
+            pass  # Frigate stopped or the viewer left
+        finally:
+            upstream.release()
+        return resp
+
+    async def close(_app):
+        if state["session"] is not None:
+            await state["session"].close()
+
+    app.router.add_get("/api/live/cameras", cameras)
+    app.router.add_get(r"/api/live/{camera:[A-Za-z0-9_\-]+}/latest.jpg", latest)
+    app.router.add_get(r"/api/live/{camera:[A-Za-z0-9_\-]+}/stream", stream)
+    app.on_cleanup.append(close)

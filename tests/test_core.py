@@ -1,6 +1,7 @@
 import sys
 from pathlib import Path
 
+import cv2
 import numpy as np
 import pytest
 
@@ -598,3 +599,50 @@ def test_recovered_code_split_beats_one_long_number():
     # Without the explicit split, five digits stay one number.
     top = parse_ocr("50369", 0.95)[0].plate
     assert (top.code, top.number) == ("", "50369")
+
+
+async def test_live_view_only_serves_configured_cameras(pipeline, aiohttp_client, aiohttp_server):
+    from aiohttp import web as aweb
+
+    from app.web import build_app
+
+    jpeg = cv2.imencode(".jpg", np.zeros((20, 30, 3), np.uint8))[1].tobytes()
+    asked = []
+
+    async def config(_):
+        return aweb.json_response({"cameras": {"Front_Gate": {}, "Backyard": {}}})
+
+    async def latest(req):
+        asked.append(req.path)
+        return aweb.Response(body=jpeg, content_type="image/jpeg")
+
+    async def mjpeg(req):
+        asked.append(req.path)
+        resp = aweb.StreamResponse(headers={"Content-Type": "multipart/x-mixed-replace; boundary=frame"})
+        await resp.prepare(req)
+        for _ in range(2):
+            await resp.write(b"--frame\r\nContent-Type: image/jpeg\r\n\r\n" + jpeg + b"\r\n")
+        return resp
+
+    frigate = aweb.Application()
+    frigate.router.add_get("/api/config", config)
+    frigate.router.add_get("/api/{cam}/latest.jpg", latest)
+    frigate.router.add_get("/api/{cam}", mjpeg)
+    fs = await aiohttp_server(frigate)
+
+    proc, _, _ = pipeline
+    proc.s.raw.update(frigate_url=str(fs.make_url("")).rstrip("/"), cameras=["camera.front_gate"])
+
+    async def run_in_thread(fn, *a):
+        return fn(*a)
+    client = await aiohttp_client(build_app(proc, run_in_thread))
+    assert (await (await client.get("/api/live/cameras")).json())["cameras"] == ["Front_Gate"]
+    r = await client.get("/api/live/front_gate/latest.jpg")
+    assert r.status == 200 and await r.read() == jpeg
+    r = await client.get("/api/live/Front_Gate/stream")
+    assert r.status == 200 and r.headers["Content-Type"].startswith("multipart/x-mixed-replace")
+    assert (await r.read()).count(b"--frame") == 2
+    # Cameras not set up for the add-on, and anything else on Frigate, are refused.
+    assert (await client.get("/api/live/Backyard/latest.jpg")).status == 404
+    assert (await client.get("/api/live/..%2Fconfig/latest.jpg")).status == 404
+    assert asked == ["/api/Front_Gate/latest.jpg", "/api/Front_Gate"]

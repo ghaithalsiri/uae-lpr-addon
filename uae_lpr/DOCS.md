@@ -169,7 +169,19 @@ mqtt:
 * At night, IR-lit plates read well. Avoid motion blur with a fast shutter if your camera
   allows it.
 
+## Live view
+
+The **Live** tab shows each camera set in `cameras` live from Frigate (5 frames a second,
+720p), with the last plate read on it underneath. The picture passes through the add-on,
+so it works in the Home Assistant app away from home too. Tick *show Frigate's boxes* to
+see what Frigate is tracking. If the stream can't stay open, it switches to one picture a
+second; after 15 minutes it stops, so a forgotten page doesn't keep streaming. Leaving the
+tab or the app stops it straight away.
+
 ## Security
+
+* The live view only reaches the cameras set in `cameras`, and only their picture and
+  stream: it can't be used to read anything else from Frigate.
 
 * **`known: true` is strict.** It is set only when a frame read the registered plate
   exactly, when a misread you confirmed before reappears, or when the exact number was read

@@ -19,7 +19,7 @@ cameras and returns the emirate, the category code and the number (`Dubai A 1234
 * **Home Assistant entities** (`sensor`, `image`, `event`) through MQTT discovery, and the
   result is written back to Frigate (sub label and recognised plate).
 * **Review UI** in the HA sidebar (Ingress): confirm, fix, reject or delete reads, manage
-  plates, and watch accuracy improve.
+  plates, watch your cameras live, and watch accuracy improve.
 * **Optional training tool** for a UAE-specific OCR model that also predicts the emirate.
 
 ## Supported plates
