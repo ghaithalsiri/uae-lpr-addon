@@ -13,7 +13,7 @@ cameras and returns the emirate, the category code and the number (`Dubai A 1234
   plates it has seen before, and learns each emirate's plate appearance.
 * **Safe for gates.** `known: true` is only set for plates you registered, and only when the
   plate was really read. It is never set on a near miss, and never when two of your plates
-  share a number and the code wasn't read (`A 12345` / `B 12345` → "My car or Car 2").
+  share a number and the code wasn't read (`A 12345` / `B 12345` → "My car (A) or Car 2 (B)").
 * **Home Assistant entities** (`sensor`, `image`, `event`) through MQTT discovery, and the
   result is written back to Frigate (sub label and recognised plate).
 * **Review UI** in the HA sidebar (Ingress): confirm, fix, reject or delete reads, manage
@@ -62,7 +62,7 @@ Use the **official Add-on Store** (not HACS: HACS is for integrations, not add-o
 4. Start the add-on and open the **Log**. A healthy start looks like this:
 
    ```
-   UAE Plate Recognition 0.3.5
+   UAE Plate Recognition 0.3.6
    Loaded 2 known plates, 0 learned aliases, 0 emirate samples
    Running models on: openvino-cpu+gpu
    Frigate reachable at http://ccab4aaf-frigate:5000. Frigate cameras: backyard, front_gate
@@ -99,7 +99,7 @@ later starts skip the failed attempts.
 | `match=alias` | A misread you corrected before was seen again: `known: true` |
 | `match=number` | The exact number was read without the code, and only one registered plate has it: `known: true` |
 | `match=fuzzy` | A near miss of a registered plate: `seen_before: true`, never `known` |
-| `name: "My car or Car 2"` | Two registered plates share the number and the code wasn't read: never `known` |
+| `name: "My car (A) or Car 2 (B)"` | Two registered plates share the number and the code wasn't read: never `known` |
 | `ended: no plate found` | Frigate saw a vehicle but no plate could be read |
 
 See [`uae_lpr/DOCS.md`](uae_lpr/DOCS.md) for all options, entities, camera tips and the

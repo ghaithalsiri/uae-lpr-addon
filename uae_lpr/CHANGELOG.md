@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.6
+- Same-number plates: the name now shows each candidate's code, e.g.
+  `My car (A) or Car 2 (B)`, so a mix-up in the registered names is easy to spot.
+
 ## 0.3.5
 - **🗑 Delete** button on every read (Review and History): tap twice to delete the read
   and its pictures. What the add-on already learned from it is kept; registered plates

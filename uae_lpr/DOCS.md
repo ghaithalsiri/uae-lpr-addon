@@ -85,7 +85,7 @@ UAE plates with the same number and different codes are common in one family (fo
 When only the number is read and more than one registered plate has that number, the add-on
 **doesn't guess**:
 
-* `known` is `false`, `seen_before` is `true`, and `name` lists both, e.g. `My car or Car 2`.
+* `known` is `false`, `seen_before` is `true`, and `name` lists both, e.g. `My car (A) or Car 2 (B)`.
 * The `possible` attribute lists the candidate plates.
 * Learned misreads and near misses without a code letter (`12345`, `62345`) never pick one
   of them, even after you corrected such a read to one of the plates.

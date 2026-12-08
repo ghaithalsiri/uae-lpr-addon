@@ -247,8 +247,11 @@ class Processor:
             "match_distance": round(vote.match.distance, 2) if vote.match else None,
             "known": trusted,
             "seen_before": known is not None or bool(possible),
+            # Show the code with each name ("My car (A) or Car 2 (B)") so a mix-up in
+            # the registered names is visible.
             "name": known.name if known else " or ".join(
-                kp.name or kp.plate.display for kp in possible),
+                f"{kp.name} ({kp.plate.code})" if kp.name else kp.plate.display
+                for kp in sorted(possible, key=lambda k: k.plate.code)),
         }
 
     def _best_crop_frame(self, st: EventState, vote: Vote) -> FrameRead:

@@ -420,7 +420,7 @@ def test_same_number_on_two_trusted_plates_is_never_guessed(pipeline):
     r = published[-1]
     assert not r["known"] and r["match"] is None
     assert r["seen_before"] and r["code"] == ""
-    assert r["name"] == "My car or Car 2"
+    assert r["name"] == "My car (A) or Car 2 (B)"
     assert {p["plate"] for p in r["possible"]} == {"Dubai A 12345", "Dubai B 12345"}
 
     # Full reads still resolve to the right car.
