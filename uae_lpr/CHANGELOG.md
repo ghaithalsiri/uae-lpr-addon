@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.2
+- Fixed: typing in the search box and switching tab straight away showed a script error.
+- Fixed: the Live tab could miss the last plate when the camera name differed in case.
+- README: new screenshots with arrival and departure, body type, the Seen column and the
+  body type and appearance status.
+
 ## 0.4.1
 - Reads saved before 0.4.0 get their body type and look measured from their saved car
   pictures once, slowly, in the background, so your cars are recognised by their look

@@ -59,12 +59,13 @@ clue.
 
 ## Screenshots
 
-**Review.** Confirm, fix, reject or delete each read. Every answer teaches the recogniser.
+**Review.** Confirm, fix, reject or delete each read. Every answer teaches the recogniser. Each
+read shows the car's model, colour and body type, and when it arrived and left (`⏵ 8:15 → 9:03 (48 min)`).
 
 ![Review tab](docs/images/review.png)
 
 **Fixing a read.** Set the emirate, code and number, make it one of your cars (trusted), and
-add the car's make and model, colour and notes.
+add the car's make and model, colour and notes, straight from Review or History.
 
 ![Fixing a read](docs/images/review_fix.png)
 
@@ -72,23 +73,26 @@ add the car's make and model, colour and notes.
 
 ![Live tab](docs/images/live.png)
 
-**Search.** Find reads by plate, name, car model, colour or notes, and filter by the measured
-car colour and the emirate (Review and History).
+**Search.** Find reads by plate, name, car model, colour, body type or notes, and filter by car
+colour, body type and emirate (Review and History).
 
 ![Searching History](docs/images/search.png)
 
 **Plates.** Trusted plates (yours, used for gates) and learned plates (used only to correct
-spelling). **✎ Edit** a plate to set its name, make and model, colour and notes; they show on
-every read of that plate and are sent to Home Assistant.
+spelling). **Seen** shows how often each plate came and when it was last seen. **✎ Edit** a
+plate to set its name, make and model, colour and notes; they show on every read of that plate
+and are sent to Home Assistant.
 
 ![Plates tab](docs/images/plates.png)
 
-**Learning.** Accuracy over time, the plate design and sample count of each emirate, learned
-character confusions, the inference device, and the training dataset download.
+**Learning.** Accuracy over time, the inference device, the body type and appearance model (time
+per car, how many of your cars it knows by look), the plate design and sample count of each
+emirate, learned character confusions, and the training dataset download.
 
 ![Learning tab](docs/images/learning.png)
 
-<sub>Screenshots and plate drawings use made-up plate numbers. The logos are simplified drawings,
+<sub>Screenshots and plate drawings use made-up plate numbers; the car photo is a sample image with its
+plate replaced and the cars around it blurred. The logos are simplified drawings,
 not the official emblems. The Fujairah and Ras Al Khaimah calligraphy uses the [Aref Ruqaa](https://github.com/alif-type/aref-ruqaa)
 font (SIL Open Font License 1.1, see `uae_lpr/app/static/fonts/ArefRuqaa-OFL.txt`). Body type and
 appearance use MobileNetV2 from the [ONNX Model Zoo](https://github.com/onnx/models) (Apache-2.0),

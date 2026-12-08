@@ -138,7 +138,7 @@ class Storage:
             where.append("r.status=?")
             args.append(status)
         if camera:
-            where.append("r.camera=?")
+            where.append("LOWER(r.camera)=LOWER(?)")  # Frigate names keep their case
             args.append(camera)
         if emirate:
             where.append("r.emirate=?")

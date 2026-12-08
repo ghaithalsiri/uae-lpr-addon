@@ -296,6 +296,7 @@ async function renderReads(status) {
     </div><div class="grid" id="grid"></div>
     <datalist id="colourlist">${COLOURS.map(c => `<option value="${c}">`).join("")}</datalist>`;
   const load = async () => {
+    if (!$("#q")) return;  // left the tab before a delayed search ran
     const st = status === "review" ? "review" : ($("#st")?.value || "");
     const q = $("#q").value; window._q = q;
     window._fcol = $("#fcol").value; window._fem = $("#fem").value; window._fbody = $("#fbody")?.value || "";
