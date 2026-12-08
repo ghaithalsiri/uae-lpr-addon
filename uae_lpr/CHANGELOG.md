@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.11
+- Ras Al Khaimah plate drawn with its calligraphy logo (رأس الخيمة) on the left, like the
+  real white plate, in both the long and short formats.
+
 ## 0.3.10
 - Plate logos: Dubai's DUBAI wordmark (with the two dots under the U) and Fujairah's
   calligraphy (Aref Ruqaa font, built into the page, works on every device).

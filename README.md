@@ -39,8 +39,8 @@ two-letter code is Dubai) and from the plate's look:
 | Fujairah | letter | Learned from confirmed reads |
 
 The panel draws each read in its emirate's design, with its logo: Dubai's DUBAI wordmark, Abu Dhabi's
-red logo, Sharjah's name, Ajman's flag and red AJMAN, Umm Al Quwain's blue logo and Fujairah's
-calligraphy. Ras Al Khaimah is drawn with its name only until its plate design is added.
+red logo, Sharjah's name, Ajman's flag and red AJMAN, Umm Al Quwain's blue logo, and the
+calligraphy of Fujairah and Ras Al Khaimah.
 
 ![Plate designs](docs/images/emirates.png)
 
@@ -69,7 +69,7 @@ character confusions, the inference device, and the training dataset download.
 ![Learning tab](docs/images/learning.png)
 
 <sub>Screenshots and plate drawings use made-up plate numbers. The logos are simplified drawings,
-not the official emblems. Fujairah's calligraphy uses the [Aref Ruqaa](https://github.com/alif-type/aref-ruqaa)
+not the official emblems. The Fujairah and Ras Al Khaimah calligraphy uses the [Aref Ruqaa](https://github.com/alif-type/aref-ruqaa)
 font (SIL Open Font License 1.1, see `uae_lpr/app/static/fonts/ArefRuqaa-OFL.txt`).</sub>
 
 ## Install
