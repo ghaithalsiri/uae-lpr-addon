@@ -91,11 +91,13 @@ def build_app(processor: Processor, run_in_thread) -> web.Application:
 
     def _save_details(key: str, b: dict) -> None:
         """Car model, colour and notes for a plate, when the body has them."""
-        if not any(k in b for k in ("make_model", "colour", "notes")):
+        if not any(k in b for k in ("make_model", "colour", "notes", "body_type")):
             return
         clip = lambda k, n: " ".join(str(b.get(k) or "").split())[:n]  # noqa: E731
+        body = b.get("body_type")
+        body = (body if body in BODY_TYPES else "") if body is not None else None
         p.storage.set_known_details(key, clip("make_model", 60), clip("colour", 30).lower(),
-                                    clip("notes", 200))
+                                    clip("notes", 200), body)
 
     @routes.post(r"/api/reads/{id:\d+}/confirm")
     async def confirm(req):

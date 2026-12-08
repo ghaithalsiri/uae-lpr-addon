@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.3
+- **Set the body type yourself:** the Fix form and the plate **✎ Edit** have a body type
+  choice. What you set wins over the detected type (which can be wrong, e.g. an SUV seen
+  as a van), in the cards, the type filter and Home Assistant's `body_type`.
+- The panel uses more of wide screens (up to 1800 px, more cards per row).
+
 ## 0.4.2
 - Fixed: typing in the search box and switching tab straight away showed a script error.
 - Fixed: the Live tab could miss the last plate when the camera name differed in case.

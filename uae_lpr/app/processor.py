@@ -332,8 +332,11 @@ class Processor:
     def _plate_details(self, result: dict) -> dict:
         """Model, colour and notes you entered for this plate (registered plates only)."""
         d = self.storage.known_details(result["key"])
-        return {"make_model": d.get("make_model") or "", "plate_colour": d.get("colour") or "",
-                "notes": d.get("notes") or ""}
+        out = {"make_model": d.get("make_model") or "", "plate_colour": d.get("colour") or "",
+               "notes": d.get("notes") or ""}
+        if d.get("body_type"):  # the body type you set wins over the detected one
+            out["body_type"] = d["body_type"]
+        return out
 
     def _visits(self, result: dict, now: float) -> dict:
         """Earlier visits of this plate: for "first time seen" automations."""
@@ -379,7 +382,8 @@ class Processor:
         result.update(read_id=st.read_id, camera=st.camera, event_id=st.event_id,
                       label=st.label, timestamp=st.started, final=final,
                       vehicle_colour=st.vehicle_colour, body_type=st.body_type,
-                      **self._plate_details(result), **self._visits(result, st.started))
+                      **self._visits(result, st.started))
+        result.update(self._plate_details(result))
         if final and self.s.auto_learn and vote.match and vote.match.via in ("exact", "alias") \
                 and result["emirate"] != UNKNOWN and crop_frame.features:
             self.classifier.add(crop_frame.features, result["emirate"])  # self-training

@@ -218,7 +218,8 @@ car**, on the CPU, on the car picture. It doesn't run on every frame and doesn't
 GPU or the Coral, so Frigate isn't slowed down. It gives:
 
 * **Body type:** car, SUV, pickup, van, bus, truck or motorcycle. It is approximate: the
-  model knows few car shapes, so some SUVs show as `car`. Filter by it in Review and History;
+  model knows few car shapes, so some SUVs show as `car` or `van`. Set the right type for
+  a plate in the **✎ Fix** form or the plate's **✎ Edit**: it then wins over the detected one. Filter by it in Review and History;
   Home Assistant gets `body_type`.
 * **Your cars' look:** it learns what each of your cars looks like from your confirmed and
   exact reads (two pictures are enough to start, up to 30 are kept). It is used to tell two

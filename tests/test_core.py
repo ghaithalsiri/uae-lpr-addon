@@ -902,3 +902,32 @@ def test_older_reads_teach_your_cars_look(pipeline):
     assert proc.gallery.samples("DXB A 12345") == 2
     assert st.get_read(ids[2])["body_type"] == "SUV"
     assert proc.backfill_appearance(pause=0) == 0  # done once
+
+
+async def test_body_type_you_set_wins(pipeline, aiohttp_client):
+    from app.web import build_app
+    proc, rec, published = pipeline
+    _with_vehicle_model(proc)
+    rec.queue = [("A12345", 0.95)]
+    proc.add_image("ev-w", "gate", "car", _car((238, 238, 240)), (0, 0, 200, 120))
+    proc.end_event("ev-w")
+    assert published[-1]["body_type"] == "SUV"  # detected
+
+    async def run_in_thread(fn, *a):
+        return fn(*a)
+    client = await aiohttp_client(build_app(proc, run_in_thread), headers={"X-UAE-LPR": "1"})
+    r = await client.post("/api/known/details", json={"key": "DXB A 12345", "name": "My car",
+                                                       "make_model": "", "colour": "", "notes": "",
+                                                       "body_type": "pickup"})
+    assert r.status == 200
+    nums = lambda **kw: [x["number"] for x in proc.storage.list_reads(**kw)]  # noqa: E731
+    assert nums(body="pickup") == ["12345"] and nums(body="SUV") == []
+    assert proc.storage.list_reads()[0]["plate_body"] == "pickup"
+    rec.queue = [("A12345", 0.95)]
+    proc.add_image("ev-w2", "gate", "car", _car((238, 238, 240)), (0, 0, 200, 120))
+    assert published[-1]["body_type"] == "pickup"
+    # Details saved without a body type keep it; an unknown type clears it.
+    proc.storage.set_known_details("DXB A 12345", "x", "", "")
+    assert proc.storage.known_details("DXB A 12345")["body_type"] == "pickup"
+    await client.post("/api/known/details", json={"key": "DXB A 12345", "name": "My car", "body_type": "tank"})
+    assert proc.storage.known_details("DXB A 12345")["body_type"] == ""

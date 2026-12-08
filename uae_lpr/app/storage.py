@@ -71,7 +71,7 @@ class Storage:
     ADDED_COLUMNS = {
         "reads": {"vehicle_colour": "TEXT", "body_type": "TEXT", "appearance": "BLOB",
                   "departed": "REAL"},
-        "known_plates": {"make_model": "TEXT", "colour": "TEXT", "notes": "TEXT"},
+        "known_plates": {"make_model": "TEXT", "colour": "TEXT", "notes": "TEXT", "body_type": "TEXT"},
     }
 
     def _migrate(self) -> None:
@@ -144,7 +144,8 @@ class Storage:
             where.append("r.emirate=?")
             args.append(emirate)
         if body:
-            where.append("r.body_type=?")
+            # The body type you set for a plate wins over the detected one.
+            where.append("COALESCE(NULLIF(k.body_type,''), r.body_type)=?")
             args.append(body)
         if colour:
             # The colour you entered for a plate wins over the measured one.
@@ -153,13 +154,13 @@ class Storage:
         if search:
             where.append("(r.code||r.number LIKE ? OR r.raw_text LIKE ? OR r.known_name LIKE ? "
                          "OR r.vehicle_colour LIKE ? OR k.make_model LIKE ? OR k.colour LIKE ? "
-                         "OR k.notes LIKE ? OR k.name LIKE ? OR r.body_type LIKE ?)")
+                         "OR k.notes LIKE ? OR k.name LIKE ? OR r.body_type LIKE ? OR k.body_type LIKE ?)")
             s = f"%{search.upper().replace(' ', '')}%"
             t = f"%{search.strip()}%"
-            args += [s, s, t, t, t, t, t, t, t]
+            args += [s, s, t, t, t, t, t, t, t, t]
         sql = ("SELECT r.id,r.ts,r.camera,r.event_id,r.raw_text,r.ocr_confidence,r.emirate,r.code,"
                "r.number,r.confidence,r.frames,r.match_via,r.known_name,r.status,r.has_crop,"
-               "r.has_vehicle,r.vehicle_colour,r.body_type,r.departed,k.make_model,k.colour AS plate_colour,k.notes,k.name AS plate_name "
+               "r.has_vehicle,r.vehicle_colour,r.body_type,r.departed,k.make_model,k.colour AS plate_colour,k.notes,k.name AS plate_name,k.body_type AS plate_body "
                "FROM reads r LEFT JOIN known_plates k "
                "ON k.code=r.code AND k.number=r.number AND k.emirate=r.emirate")
         if where:
@@ -276,12 +277,15 @@ class Storage:
         self._exec("UPDATE known_plates SET name=?, source=? WHERE key=?", (name, source, key))
 
     def known_details(self, key: str) -> dict:
-        rows = self._query("SELECT make_model, colour, notes FROM known_plates WHERE key=?", (key,))
+        rows = self._query("SELECT make_model, colour, notes, body_type FROM known_plates WHERE key=?", (key,))
         return rows[0] if rows else {}
 
-    def set_known_details(self, key: str, make_model: str, colour: str, notes: str) -> None:
-        self._exec("UPDATE known_plates SET make_model=?, colour=?, notes=? WHERE key=?",
-                   (make_model, colour, notes, key))
+    def set_known_details(self, key: str, make_model: str, colour: str, notes: str,
+                          body_type: str | None = None) -> None:
+        """Your details for a plate; ``body_type`` None keeps the one set before."""
+        self._exec("UPDATE known_plates SET make_model=?, colour=?, notes=?, "
+                   "body_type=COALESCE(?, body_type) WHERE key=?",
+                   (make_model, colour, notes, body_type, key))
 
     def delete_known(self, key: str) -> None:
         self._exec("DELETE FROM known_plates WHERE key=?", (key,))

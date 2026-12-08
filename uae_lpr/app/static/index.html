@@ -19,7 +19,7 @@
   nav { display: flex; gap: 4px; flex-wrap: wrap; }
   nav button { border: 0; background: none; color: var(--muted); padding: 8px 12px; border-radius: 8px; font: inherit; cursor: pointer; }
   nav button.active { background: var(--chip); color: var(--text); font-weight: 600; }
-  main { padding: 20px; max-width: 1200px; margin: 0 auto; }
+  main { padding: 20px; max-width: 1800px; margin: 0 auto; }
   .toolbar { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; align-items: center; }
   input, select, button.btn { font: inherit; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--text); }
   button.btn { cursor: pointer; }
@@ -198,11 +198,18 @@ function statusChip(s) {
 // Car model and colour: what you entered for the plate, else the measured colour.
 function carLine(r) {
   const colour = r.plate_colour || r.vehicle_colour;
-  const parts = [r.make_model, colour, r.body_type].filter(Boolean);
+  const parts = [r.make_model, colour, r.plate_body || r.body_type].filter(Boolean);
   if (!parts.length && !r.notes) return "";
   return `<div class="meta car">${colour ? `<span class="swatch" style="background:${swatch(colour)}"></span>` : ""}
     <span>${esc(parts.join(" · "))}</span>${r.notes ? `<span title="your notes">📝 ${esc(r.notes)}</span>` : ""}
     ${!r.plate_colour && r.vehicle_colour ? `<span class="hint" title="measured from the car picture">(colour measured)</span>` : ""}</div>`;
+}
+// Body type: what you set for the plate, else "detected" (the model's guess).
+function bodyOptions(sel, detected) {
+  if (!BODY.length && !sel) return "";
+  const types = BODY.length ? BODY : [sel];
+  return `<option value="">${detected ? `Type: ${esc(detected)} (detected)` : "Type: detect"}</option>` +
+    types.map(b => `<option value="${esc(b)}" ${b === sel ? "selected" : ""}>${esc(b)}</option>`).join("");
 }
 function swatch(c) {
   return { white: "#f5f5f5", silver: "#c0c4c8", grey: "#808488", black: "#111", red: "#c62828", orange: "#ef6c00",
@@ -240,12 +247,13 @@ function readCard(r) {
       <div class="f-sub">Car details (optional, kept for this plate)</div>
       <input class="f-model" placeholder="Make and model" value="${esc(r.make_model || "")}">
       <input class="f-col" list="colourlist" placeholder="${esc(r.vehicle_colour || "Colour")}" value="${esc(r.plate_colour || "")}">
+      <select class="f-body" title="Body type">${bodyOptions(r.plate_body, r.body_type)}</select>
       <input class="f-notes" placeholder="Notes" value="${esc(r.notes || "")}">
       <button class="btn primary" data-a="save">Save</button>
       <button class="btn" data-a="cancel">Cancel</button>
     </div>`;
   el.addEventListener("input", (e) => {
-    if (e.target.matches(".f-model, .f-col, .f-notes")) el.dataset.details = "1";
+    if (e.target.matches(".f-model, .f-col, .f-notes, .f-body")) el.dataset.details = "1";
     if (e.target.matches(".f-name")) el.dataset.named = "1";
   });
   el.addEventListener("click", async (e) => {
@@ -273,6 +281,7 @@ function readCard(r) {
           // Car details are sent only if you changed them, so a fix to another plate
           // doesn't copy this plate's details onto it.
           ...(el.dataset.details ? { make_model: $(".f-model", el).value, colour: $(".f-col", el).value,
+                                     body_type: $(".f-body", el).value,
                                      notes: $(".f-notes", el).value } : {}),
         });
         toast("Saved. The recogniser learned this correction.");
@@ -329,7 +338,7 @@ async function renderKnown() {
     <div style="overflow-x:auto"><table><thead><tr><th>Plate</th><th>Name</th><th>Car</th><th>Notes</th><th>Seen</th><th>Type</th><th></th></tr></thead><tbody>
     ${rows.map((r, i) => `<tr data-i="${i}"><td>${plateHtml(r.emirate, r.code, r.number)}</td>
       <td>${esc(r.name)}</td>
-      <td>${r.colour ? `<span class="swatch" style="background:${swatch(r.colour)}"></span> ` : ""}${esc([r.make_model, r.colour].filter(Boolean).join(" · "))}</td>
+      <td>${r.colour ? `<span class="swatch" style="background:${swatch(r.colour)}"></span> ` : ""}${esc([r.make_model, r.colour, r.body_type].filter(Boolean).join(" · "))}</td>
       <td class="hint">${esc(r.notes || "")}</td>
       <td class="hint" style="white-space:nowrap" title="reads of this plate">${r.visits || 0}× · ${ago(r.last_seen)}</td>
       <td><span class="chip ${r.trusted ? "ok" : ""}">${r.trusted ? "trusted" : "learned"}</span></td>
@@ -349,6 +358,7 @@ async function renderKnown() {
       <input class="kn" placeholder="Name" value="${esc(r.name || "")}">
       <input class="km" placeholder="Make and model, e.g. Toyota Land Cruiser" value="${esc(r.make_model || "")}">
       <input class="kc" placeholder="Colour" list="colourlist" value="${esc(r.colour || "")}">
+      <select class="kb" title="Body type">${bodyOptions(r.body_type)}</select>
       <input class="kno" placeholder="Notes, e.g. driver, company" value="${esc(r.notes || "")}">
       <button class="btn primary ks">Save</button><button class="btn kx">Cancel</button></div></td>`;
     $(".kn", tr).focus();
@@ -356,7 +366,8 @@ async function renderKnown() {
     $(".ks", tr).onclick = async () => {
       try {
         await post("api/known/details", { key: r.key, name: $(".kn", tr).value, make_model: $(".km", tr).value,
-                                          colour: $(".kc", tr).value, notes: $(".kno", tr).value });
+                                          colour: $(".kc", tr).value, notes: $(".kno", tr).value,
+                                          ...($(".kb", tr) ? { body_type: $(".kb", tr).value } : {}) });
         toast("Saved"); renderKnown();
       } catch (e) { toast(e.message); }
     };
