@@ -937,3 +937,67 @@ async def test_body_type_you_set_wins(pipeline, aiohttp_client):
     assert proc.storage.known_details("DXB A 12345")["body_type"] == "pickup"
     await client.post("/api/known/details", json={"key": "DXB A 12345", "name": "My car", "body_type": "tank"})
     assert proc.storage.known_details("DXB A 12345")["body_type"] == ""
+
+
+async def _test_image(client, img):
+    ok, jpg = cv2.imencode(".jpg", img)
+    from aiohttp import FormData
+    fd = FormData()
+    fd.add_field("image", jpg.tobytes(), filename="car.jpg", content_type="image/jpeg")
+    r = await client.post("/api/test", data=fd)
+    assert r.status == 200
+    return await r.json()
+
+
+async def test_test_image_shows_make_and_model(pipeline, aiohttp_client):
+    from app.web import build_app
+    proc, rec, _ = pipeline
+    _with_vehicle_model(proc)
+    proc.storage.set_known_details("DXB A 12345", "Toyota Land Cruiser", "white", "Family car", "SUV")
+    proc.knowledge.add_known(KnownPlate(Plate("K", "31642", "DXB"), "Car 2", "user"))
+    proc.storage.save_known(proc.knowledge.known["DXB K 31642"])
+    proc.storage.set_known_details("DXB K 31642", "Kia Picanto", "red", "")
+    vm = FakeVehicleModel()
+    for i in range(3):
+        proc.gallery.add("DXB A 12345", vm.analyse(_car((238, 238, 240 - i)))[2])
+        proc.gallery.add("DXB K 31642", vm.analyse(_car((30, 30, 200 + i)))[2])
+
+    async def run_in_thread(fn, *a):
+        return fn(*a)
+    client = await aiohttp_client(build_app(proc, run_in_thread), headers={"X-UAE-LPR": "1"})
+
+    # Plate read: the make and model come from the plate's details.
+    rec.queue = [("A12345", 0.95)]
+    out = await _test_image(client, _car((238, 238, 240)))
+    plate = out["plates"][0]
+    assert (plate["name"], plate["make_model"], plate["plate_colour"], plate["body_type"]) == \
+        ("My car", "Toyota Land Cruiser", "white", "SUV")
+    car = out["car"]
+    assert car["vehicle_colour"] == "white" and car["body_type"] == "SUV"
+    assert car["looks_like"]["name"] == "My car"
+    assert car["looks_like"]["make_model"] == "Toyota Land Cruiser"
+    assert [s["name"] for s in car["similar"]] == ["My car", "Car 2"]
+
+    # No plate read: the look still says which of your cars it is, with its make and model.
+    rec.queue = [None]
+    out = await _test_image(client, _car((30, 30, 200)))
+    assert out["plates"] == []
+    assert (out["car"]["looks_like"]["name"], out["car"]["looks_like"]["make_model"]) == ("Car 2", "Kia Picanto")
+    assert "appearance" not in out["car"]  # the fingerprint itself isn't sent
+
+    # Nothing is saved or learned by a test.
+    assert proc.storage.list_reads() == [] and proc.gallery.samples("DXB A 12345") == 3
+
+
+async def test_test_image_without_vehicle_model(pipeline, aiohttp_client):
+    from app.web import build_app
+    proc, rec, _ = pipeline
+
+    async def run_in_thread(fn, *a):
+        return fn(*a)
+    client = await aiohttp_client(build_app(proc, run_in_thread), headers={"X-UAE-LPR": "1"})
+    rec.queue = [("A12345", 0.95)]
+    out = await _test_image(client, _car((30, 30, 200)))
+    assert out["plates"][0]["name"] == "My car"
+    assert out["car"]["vehicle_colour"] == "red"
+    assert not out["car"]["vehicle_model"] and out["car"]["looks_like"] is None

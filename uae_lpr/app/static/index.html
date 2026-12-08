@@ -476,23 +476,45 @@ async function renderLearning() {
     <a class="btn" href="api/dataset.zip" style="text-decoration:none;display:inline-block">⬇ Download training dataset</a>`;
 }
 
+// The car in a test picture: colour, body type, and which of your cars it looks like.
+function carCard(c, plates) {
+  const mm = (x) => [x.make_model, x.colour, x.body_type].filter(Boolean).join(" · ");
+  const mine = c.looks_like;
+  const fromPlate = plates.find(p => p.make_model);
+  return `<div class="card"><h2 style="margin:0">The car</h2>
+    <div class="meta car">${c.vehicle_colour ? `<span class="swatch" style="background:${swatch(c.vehicle_colour)}"></span><span>${esc(c.vehicle_colour)}</span>` : `<span class="hint">colour: none (night picture?)</span>`}
+      ${c.vehicle_model ? (c.body_type ? `<span>· ${esc(c.body_type)} <span class="hint">(${pct(c.body_confidence)} sure)</span></span>` : `<span class="hint">· body type not clear</span>`) : ""}</div>
+    <div><b>Make and model:</b> ${fromPlate ? `${esc(fromPlate.make_model)} <span class="hint">(from the plate's details)</span>`
+      : mine && mine.make_model ? `${esc(mine.make_model)} <span class="hint">(it looks like ${esc(mine.name || "your car")})</span>`
+      : `<span class="hint">unknown: make and model come from your plates' details (✎ Edit in Plates), they aren't read from the picture</span>`}</div>
+    ${!c.vehicle_model ? `<div class="hint">Body type and appearance are off (option <code>vehicle_model</code>).</div>` :
+      mine ? `<div>👁 <b>Looks like ${esc(mine.name || "")}</b> ${plateHtml(mine.emirate, mine.code, mine.number)} <span class="hint">${esc(mm(mine))} · ${pct(mine.score)} similar</span></div>`
+           : `<div class="hint">Doesn't clearly look like any of your cars.</div>`}
+    ${c.similar && c.similar.length ? `<div class="meta">Similarity to your cars: ${c.similar.map(s =>
+      `${esc(s.name || s.code + " " + s.number)} ${pct(s.score)}`).join(" · ")}</div>`
+      : c.vehicle_model ? `<div class="hint">No car learned by look yet: confirm a few reads of each of your cars (see Learning).</div>` : ""}
+  </div>`;
+}
+
 function renderTest() {
   $("#view").innerHTML = `
-    <p class="hint">Upload a photo of a car or plate to see what the recogniser reads, without Frigate. Nothing is saved.</p>
+    <p class="hint">Upload a photo of a car or plate to see what the recogniser finds, without Frigate: the plate, the car's colour
+    and body type, which of your cars it looks like, and its make and model. Nothing is saved or learned.</p>
     <div class="toolbar"><input type="file" id="file" accept="image/*"></div><div class="grid" id="out"></div>`;
   $("#file").onchange = async (e) => {
     const f = e.target.files[0]; if (!f) return;
     const fd = new FormData(); fd.append("image", f);
     $("#out").innerHTML = `<div class="empty">Reading…</div>`;
     try {
-      const res = await api("api/test", { method: "POST", body: fd });
-      $("#out").innerHTML = res.length ? res.map(r => `<div class="card">
+      const { plates: res, car } = await api("api/test", { method: "POST", body: fd });
+      $("#out").innerHTML = carCard(car, res) + (res.length ? res.map(r => `<div class="card">
         <div class="imgs">${r.crop ? `<img src="${r.crop}">` : ""}</div>
         <div>${plateHtml(r.emirate, r.code, r.number)} ${r.name ? `<b>· ${esc(r.name)}</b>` : ""}</div>
+        ${r.make_model || r.plate_colour || r.notes ? carLine(r) : `<div class="meta hint">No make and model saved for this plate: add them with ✎ Edit in Plates.</div>`}
         <div class="meta"><span>OCR “${esc(r.raw)}”</span><span>conf ${pct(r.confidence)}</span><span>emirate via ${esc(r.emirate_source)}</span>
         ${r.match ? `<span class="chip ok">${esc(r.match)} match</span>` : ""}</div>
         <div class="meta">Candidates: ${r.candidates.map(c => `${esc(c.plate)} (${pct(c.score)}, ${c.emirates.join("/") || "?"})`).join(" · ")}</div>
-      </div>`).join("") : `<div class="empty">No plate found</div>`;
+      </div>`).join("") : `<div class="empty">No plate found</div>`);
     } catch (err) { $("#out").innerHTML = `<div class="empty">${esc(err.message)}</div>`; }
   };
 }

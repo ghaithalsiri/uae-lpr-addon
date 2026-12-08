@@ -199,6 +199,8 @@ def build_app(processor: Processor, run_in_thread) -> web.Application:
         if img.shape[0] * img.shape[1] > MAX_TEST_PIXELS:
             raise web.HTTPBadRequest(text="Image too large")
         frames = await run_in_thread(p.analyse_image, img)
+        car = await run_in_thread(p.describe_car, img)
+        appearance = car.pop("appearance")
         out = []
         for fr in frames:
             voter = EventVoter()
@@ -206,7 +208,8 @@ def build_app(processor: Processor, run_in_thread) -> web.Application:
             vote = voter.result()
             if vote is None:
                 continue
-            res = p.resolve(vote, fr.features)
+            res = p.resolve(vote, fr.features, [fr], appearance)
+            res.update(p._plate_details(res))  # your make and model for this plate
             res["candidates"] = [
                 {"plate": c.plate.compact, "score": round(c.score, 3),
                  "emirates": sorted(c.emirate_hints), "why": c.reason}
@@ -214,7 +217,7 @@ def build_app(processor: Processor, run_in_thread) -> web.Application:
             if fr.crop_jpeg:
                 res["crop"] = "data:image/jpeg;base64," + base64.b64encode(fr.crop_jpeg).decode()
             out.append(res)
-        return web.json_response(out)
+        return web.json_response({"plates": out, "car": car})
 
     @routes.get("/api/dataset.zip")
     async def dataset(_):

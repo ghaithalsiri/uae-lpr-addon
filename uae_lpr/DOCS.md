@@ -238,6 +238,10 @@ Where to see it:
   your cars with the same number, or *👁 looks like My car* when the car looks like one of
   yours (shown only when it adds something, e.g. on a read whose plate wasn't matched).
 * **Home Assistant:** `match: appearance` and `looks_like`.
+* **Test image tab:** upload a picture of a car to try it. It shows the car's colour and
+  body type, which of your cars it looks like (with the similarity to each), and the make
+  and model: from the plate's details when the plate is read, otherwise from the car it
+  looks like. Nothing is saved or learned from a test.
 
 After an update, reads saved by older versions are measured once from their saved car
 pictures, in the background and slowly, so your confirmed reads teach it straight away.

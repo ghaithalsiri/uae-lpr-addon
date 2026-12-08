@@ -479,6 +479,31 @@ class Processor:
         self.knowledge.remove_known(key)
         self.storage.delete_known(key)
 
+    def describe_car(self, img: np.ndarray) -> dict:
+        """What the add-on sees in a car picture (Test image tab): colour, body type,
+        and which of your cars it looks like, with that car's make and model."""
+        out: dict = {"vehicle_colour": vehicle_colour(img), "vehicle_model": self.vehicle_model is not None,
+                     "body_type": None, "body_confidence": 0.0, "looks_like": None, "similar": [],
+                     "appearance": None}
+        if self.vehicle_model is None:
+            return out
+        body, conf, f = self.vehicle_model.analyse(img)
+        out.update(body_type=body, body_confidence=conf, appearance=f)
+        mine = {k: kp for k, kp in self.knowledge.known.items() if kp.source in TRUSTED_SOURCES}
+
+        def car(key: str, score: float) -> dict:
+            kp, d = mine[key], self.storage.known_details(key)
+            return {"key": key, "name": kp.name, "emirate": kp.plate.emirate, "code": kp.plate.code,
+                    "number": kp.plate.number, "score": round(score, 3), "samples": self.gallery.samples(key),
+                    "make_model": d.get("make_model") or "", "colour": d.get("colour") or "",
+                    "body_type": d.get("body_type") or ""}
+        scored = [(k, s) for k in mine if (s := self.gallery.similarity(k, f)) is not None]
+        out["similar"] = [car(k, s) for k, s in sorted(scored, key=lambda kv: kv[1], reverse=True)[:5]]
+        key, score = self.gallery.looks_like(list(mine), f)
+        if key:
+            out["looks_like"] = car(key, score)
+        return out
+
     def backfill_appearance(self, limit: int = 2000, pause: float = 0.02) -> int:
         """Body type and look of reads saved before 0.4.0, from their car pictures, so
         your cars are recognised by their look straight away. Returns the number of

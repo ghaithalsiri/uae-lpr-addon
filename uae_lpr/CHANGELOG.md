@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.5
+- **Test image shows the car:** colour, body type, which of your cars it looks like (with
+  the similarity to each of them), and the make and model, from the plate's details or,
+  when no plate is read, from the car it looks like. Each plate found also shows its
+  saved make, model, colour and notes. Nothing is saved or learned from a test.
+
 ## 0.4.4
 - **Visits tab:** every car that came, day by day, with arrival, departure and how long it
   stayed; *only my cars* filter; click a row to open the read. The **Seen** column in
