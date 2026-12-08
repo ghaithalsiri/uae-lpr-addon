@@ -38,7 +38,7 @@ two-letter code is Dubai) and from the plate's look:
 | Ras Al Khaimah | letter | Learned from confirmed reads |
 | Fujairah | letter | Learned from confirmed reads |
 
-The panel draws each read in its emirate's design:
+The panel draws each read in its emirate's design (Ras Al Khaimah is drawn plainly for now):
 
 ![Plate designs](docs/images/emirates.png)
 

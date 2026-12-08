@@ -31,26 +31,32 @@
   .imgs img { border-radius: 6px; max-height: 90px; min-width: 0; flex: 0 1 auto; object-fit: contain; background: var(--chip); }
   .imgs img.plate-img { max-width: 58%; }
   .imgs img.vehicle { max-width: 38%; opacity: .9; }
-  /* Plates drawn after each emirate's real design (long and short formats). */
-  .plate { display: inline-flex; align-items: center; gap: 7px; border: 2px solid #222; border-radius: 6px; background: #fff; color: #111; padding: 2px 9px; height: 38px; vertical-align: middle; font-family: "Roboto Condensed", "Arial Narrow", "DIN Alternate", Arial, sans-serif; font-stretch: condensed; line-height: 1; white-space: nowrap; }
-  .plate .num { font-size: 26px; font-weight: 700; letter-spacing: 1px; }
-  .plate .code { font-size: 20px; font-weight: 700; }
-  .plate .stack { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; }
-  .plate .stack .code { font-size: 15px; }
-  .plate .tiny { font: 700 6px/1 Arial, sans-serif; letter-spacing: .3px; }
-  .plate .ar { font: 700 10px/1 "Noto Naskh Arabic", "Geeza Pro", Tahoma, sans-serif; }
-  .plate .word { font: 900 9px/1 "Arial Black", Arial, sans-serif; letter-spacing: .5px; }
-  .plate .red { color: #d32f2f; } .plate .blue { color: #1e88c8; }
-  .plate .ad-logo { width: 15px; height: 15px; border-radius: 4px; background: #d32f2f; }
-  .plate .uaq-logo { width: 13px; height: 13px; border-radius: 50%; background: #29a3dd; }
-  .plate .vert { writing-mode: vertical-rl; transform: rotate(180deg); font: 700 6px/1 Arial, sans-serif; }
-  .plate .flag { display: inline-block; width: 13px; height: 9px; background: linear-gradient(90deg, #d32f2f 30%, transparent 30%), linear-gradient(#00732f 33%, #fff 33% 66%, #000 66%); border: 1px solid #999; }
-  .plate.short { flex-direction: column; justify-content: center; gap: 1px; height: 52px; padding: 3px 10px; min-width: 92px; }
-  .plate.short .row { display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%; }
-  .plate.short .num { font-size: 24px; }
+  /* Plates drawn after each emirate's real design, at real proportions:
+     long plates are about 4.5:1, short (two-row) plates 2:1. Each part is
+     placed at its centre point (x%, y%) on the plate. */
+  .plate { position: relative; display: inline-block; vertical-align: middle; width: 200px; height: 44px; border: 2px solid #1a1a1a; border-radius: 7px; background: #eef1f4; color: #111; overflow: hidden; font-family: "Roboto Condensed", "Arial Narrow", "Helvetica Neue", Arial, sans-serif; font-stretch: condensed; line-height: 1; white-space: nowrap; box-shadow: inset 0 0 0 1px #fff; }
+  .plate.short { width: 112px; height: 56px; }
+  .plate.DXB { background: #fff; }
+  .plate > span { position: absolute; transform: translate(-50%, -50%); display: flex; }
+  /* Plate digits are tall and narrow: Arial squeezed the same way on every device. */
+  .plate .num { font: 700 34px/1 Arial, Helvetica, sans-serif; letter-spacing: 1px; transform: scaleX(.72); }
+  .plate.short .num { font-size: 29px; }
+  .plate .code { font: 700 20px/1 Arial, Helvetica, sans-serif; transform: scaleX(.85); }
   .plate.short .code { font-size: 15px; }
+  .plate .code.sm { font-size: 14px; }
+  .plate .tiny { font: 700 5px/1 Arial, sans-serif; letter-spacing: .2px; }
+  .plate .small { font: 700 7px/1 Arial, sans-serif; letter-spacing: .3px; }
+  .plate .ar { font: 700 8px/1 "Noto Naskh Arabic", "Geeza Pro", Tahoma, sans-serif; }
+  .plate .callig { font: 700 14px/1 "Diwani Letter", "Aref Ruqaa", "Noto Nastaliq Urdu", "Noto Naskh Arabic", serif; }
+  .plate .script { font: italic 700 11px/1 "Segoe Script", "Brush Script MT", "Lucida Handwriting", cursive; letter-spacing: .2px; }
+  .plate .word { font: 900 9px/1 "Arial Black", Arial, sans-serif; letter-spacing: .4px; }
+  .plate .red { color: #d32f2f; }
+  .plate .ad-logo { display: block; width: 15px; height: 16px; border-radius: 45% 35% 45% 40%; background: #d6262c; color: #fff; font: 700 5px/16px Tahoma, sans-serif; text-align: center; }
+  .plate .uaq-logo { display: block; width: 15px; height: 15px; border-radius: 50%; background: #4fb3e0; color: #fff; font: 700 4px/15px Tahoma, sans-serif; text-align: center; }
+  .plate .vert { writing-mode: vertical-rl; transform: rotate(180deg); font: 700 6px/1 Arial, sans-serif; letter-spacing: 1px; }
+  .plate .flag { display: block; width: 13px; height: 9px; background: linear-gradient(90deg, #d32f2f 30%, transparent 30%), linear-gradient(#00732f 33%, #fff 33% 66%, #000 66%); border: 1px solid #999; }
   .plate.UNK .em { font: 600 10px/1 Arial, sans-serif; color: #777; }
-  @media (prefers-color-scheme: dark) { .plate { border-color: #000; box-shadow: 0 0 0 1px #555; } }
+  @media (prefers-color-scheme: dark) { .plate { border-color: #000; } }
   .meta { color: var(--muted); font-size: 12px; display: flex; gap: 10px; flex-wrap: wrap; }
   .chip { background: var(--chip); padding: 2px 8px; border-radius: 99px; font-size: 12px; }
   .chip.ok { color: var(--accent); } .chip.bad { color: var(--danger); } .chip.warn { color: var(--warn); }
@@ -106,32 +112,38 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<"
 const when = (ts) => new Date(ts * 1000).toLocaleString();
 const pct = (v) => v == null ? "–" : Math.round(v * 100) + "%";
 
-// Each emirate's plate, drawn after its real long (one row) and short (two row) design.
+// Each emirate's plate, drawn after its real long (one row) and short (two row)
+// design. Every part is [x%, y%, html]: its centre point on the plate.
 function plateHtml(em, code, num, short = false) {
-  const c = code ? `<span class="code">${esc(code)}</span>` : "";
+  const c = code ? `<span class="code${code.length > 1 ? " sm" : ""}">${esc(code)}</span>` : "";
   const n = `<span class="num">${esc(num)}</span>`;
-  const st = (...parts) => `<span class="stack">${parts.join("")}</span>`;
-  const row = (...parts) => `<span class="row">${parts.join("")}</span>`;
+  const AD = `<span class="ad-logo">أبوظبي</span>`, UAQ = `<span class="uaq-logo">أم القيوين</span>`;
   const designs = {
-    DXB: [() => [st(`<span class="word">DUBAI</span>`, c), n],
-          () => [row(`<span class="word">DUBAI</span>`, c), n]],
-    AUH: [() => [c, st(`<span class="ad-logo"></span>`, `<span class="tiny red">ABU DHABI</span>`), n],
-          () => [row(c, `<span class="tiny">ABU DHABI</span>`, `<span class="ad-logo"></span>`), n]],
-    SHJ: [() => [`<span class="vert">UAE</span>`, c, st(`<span class="ar">الشارقة</span>`, `<span class="tiny">SHARJAH</span>`), n],
-          () => [row(`<span class="tiny">SHARJAH</span>`, c, `<span class="ar">الشارقة</span>`), n]],
-    AJM: [() => [c, n, st(`<span class="flag"></span>`, `<span class="word red">AJMAN</span>`)],
-          () => [row(c, n), row(`<span class="flag"></span>`, `<span class="word red">AJMAN</span>`)]],
-    UAQ: [() => [c, st(`<span class="uaq-logo"></span>`, `<span class="tiny blue">UMM ALQUWAIN</span>`), n],
-          () => [row(c, st(`<span class="uaq-logo"></span>`, `<span class="tiny blue">UMM ALQUWAIN</span>`)), n]],
-    RAK: [() => [c, st(`<span class="ar">رأس الخيمة</span>`, `<span class="tiny">RAS AL KHAIMAH</span>`), n],
-          () => [row(c, `<span class="tiny">RAS AL KHAIMAH</span>`), n]],
-    FUJ: [() => [c, st(`<span class="ar">الفجيرة</span>`, `<span class="tiny">FUJAIRAH U.A.E</span>`), n],
-          () => [row(st(`<span class="ar">الفجيرة</span>`, `<span class="tiny">FUJAIRAH</span>`), c), n]],
+    DXB: [[[19, 30, `<span class="word">DUBAI</span>`], [19, 73, c], [64, 52, n]],
+          [[27, 23, `<span class="word">DUBAI</span>`], [82, 23, c], [50, 68, n]]],
+    AUH: [[[8, 30, c], [21, 33, AD], [16, 80, `<span class="script">AbuDhabi</span>`],
+           [40, 35, `<span class="ar">الامارات</span>`], [40, 60, `<span class="small">U.A.E</span>`], [74, 52, n]],
+          [[13, 22, c], [50, 26, `<span class="script">AbuDhabi</span>`], [88, 22, AD], [50, 66, n],
+           [12, 90, `<span class="tiny">U.A.E</span>`], [88, 90, `<span class="ar" style="font-size:6px">الامارات</span>`]]],
+    SHJ: [[[5, 50, `<span class="vert">UAE</span>`], [15, 50, c], [34, 33, `<span class="ar" style="font-size:11px">الشارقة</span>`],
+           [34, 70, `<span class="small" style="font-size:8px">Sharjah</span>`], [75, 52, n]],
+          [[22, 20, `<span class="small" style="font-size:8px">Sharjah</span>`], [50, 20, c],
+           [78, 20, `<span class="ar" style="font-size:10px">الشارقة</span>`], [50, 60, n], [50, 91, `<span class="tiny">UAE</span>`]]],
+    AJM: [[[7, 52, c], [45, 52, n], [85, 30, `<span class="flag"></span>`], [85, 70, `<span class="word red" style="font-size:10px">AJMAN</span>`]],
+          [[11, 30, c], [60, 30, n], [12, 76, `<span class="flag"></span>`], [64, 76, `<span class="word red" style="font-size:10px">AJMAN</span>`]]],
+    UAQ: [[[8, 52, c], [29, 36, UAQ], [29, 80, `<span class="tiny">UMM ALQUWAIN</span>`], [70, 52, n]],
+          [[12, 22, c], [84, 22, UAQ], [80, 44, `<span class="tiny" style="font-size:4px">UMM ALQUWAIN</span>`], [46, 70, n]]],
+    RAK: [[[8, 52, c], [30, 36, `<span class="ar" style="font-size:10px">رأس الخيمة</span>`], [30, 76, `<span class="tiny">RAS AL KHAIMAH</span>`], [71, 52, n]],
+          [[12, 22, c], [62, 16, `<span class="ar">رأس الخيمة</span>`], [62, 33, `<span class="tiny">RAS AL KHAIMAH</span>`], [50, 68, n]]],
+    FUJ: [[[8, 52, c], [28, 40, `<span class="callig">الفجيرة</span>`], [28, 80, `<span class="tiny">FUJAIRAH U.A.E</span>`], [70, 52, n]],
+          [[19, 27, `<span class="callig" style="font-size:11px">الفجيرة</span>`], [50, 14, `<span class="tiny">FUJAIRAH</span>`],
+           [50, 29, `<span class="small">U.A.E</span>`], [84, 25, c], [46, 70, n]]],
   };
   const d = designs[em];
-  const parts = d ? d[short ? 1 : 0]() : [`<span class="em">?</span>`, c, n];
+  const parts = d ? d[short ? 1 : 0] : [[8, 52, `<span class="em">?</span>`], [20, 52, c], [62, 52, n]];
+  const place = ([x, y, html]) => html ? `<span style="left:${x}%;top:${y}%">${html}</span>` : "";
   const label = `${EMIRATES[em] || "Unknown emirate"} ${code || ""} ${num || ""}`.replace(/\s+/g, " ").trim();
-  return `<span class="plate ${esc(d ? em : "UNK")}${short ? " short" : ""}" title="${esc(label)}" role="img" aria-label="${esc(label)}">${parts.join("")}</span>`;
+  return `<span class="plate ${esc(d ? em : "UNK")}${short ? " short" : ""}" title="${esc(label)}" role="img" aria-label="${esc(label)}">${parts.map(place).join("")}</span>`;
 }
 function emirateOptions(sel) {
   return `<option value="UNK">Unknown</option>` + Object.entries(EMIRATES).map(([k, v]) => `<option value="${k}" ${k === sel ? "selected" : ""}>${v}</option>`).join("");

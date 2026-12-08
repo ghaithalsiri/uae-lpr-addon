@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.9
+- Plate drawings redone to match the real designs: real proportions, and every part where it
+  sits on the plate (Abu Dhabi's red logo, "AbuDhabi" script and U.A.E text; Umm Al Quwain's
+  logo; Fujairah's calligraphy; tall narrow digits). Ras Al Khaimah is still drawn plainly.
+
 ## 0.3.8
 - Plates are drawn in their emirate's design (Dubai, Abu Dhabi, Sharjah, Ajman, Umm Al
   Quwain, Ras Al Khaimah, Fujairah). The Learning tab shows the long and short design of
