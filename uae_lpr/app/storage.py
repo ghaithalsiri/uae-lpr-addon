@@ -182,6 +182,9 @@ class Storage:
             (p.key, p.emirate, p.code, p.number, kp.name, kp.source, time.time()),
         )
 
+    def rename_known(self, key: str, name: str, source: str) -> None:
+        self._exec("UPDATE known_plates SET name=?, source=? WHERE key=?", (name, source, key))
+
     def delete_known(self, key: str) -> None:
         self._exec("DELETE FROM known_plates WHERE key=?", (key,))
 
@@ -211,6 +214,10 @@ class Storage:
             plate = parse_key(str(item.get("plate", "")))
             if plate:
                 kp = KnownPlate(plate, str(item.get("name", "")), "config")
+                stored = self._query("SELECT name, source FROM known_plates WHERE key=?",
+                                     (plate.key,))
+                if stored and stored[0]["source"] == "user":
+                    continue  # added or renamed in the UI: the UI's name wins
                 knowledge.add_known(kp)
                 self.save_known(kp)
         for r in self.list_known():

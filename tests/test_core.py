@@ -458,3 +458,37 @@ def test_learned_misread_cannot_pick_between_same_number_plates(pipeline):
     # With only one plate on that number, the learned misread still helps.
     proc.knowledge.remove_known("DXB A 12345")
     assert proc.knowledge.match_known("62345").known.name == "Car 2"
+
+
+def test_rename_plate_keeps_trust_and_survives_restart(tmp_path):
+    from app.storage import Storage
+    cfg = [{"plate": "DXB A 12345", "name": "Wrong name"}]
+    st = Storage(tmp_path); k = Knowledge(); st.load_into(k, EmirateClassifier(), cfg)
+    settings = Settings(raw=dict(DEFAULTS), data_dir=tmp_path)
+    proc = Processor(settings, st, k, EmirateClassifier(), None)
+    proc._learn_read({"id": st.insert_read(camera="gate", code="B", number="777", emirate="DXB",
+                      raw_text="B777", confidence=0.9)}, Plate("B", "777", "DXB"), "confirmed", False, "")
+    assert proc.rename_plate("DXB A 12345", "My car")
+    assert proc.rename_plate("DXB B 777", "Neighbour")
+    assert not proc.rename_plate("DXB Z 1", "x")
+    assert k.known["DXB A 12345"].name == "My car" and k.known["DXB A 12345"].source in ("config", "user")
+    assert k.known["DXB B 777"].source == "learned"  # renaming never makes a plate trusted
+    # Restart with the same (old) options: the name set in the UI wins.
+    k2 = Knowledge(); Storage(tmp_path).load_into(k2, EmirateClassifier(), cfg)
+    assert k2.known["DXB A 12345"].name == "My car"
+    assert k2.known["DXB B 777"].name == "Neighbour" and k2.known["DXB B 777"].source == "learned"
+
+
+async def test_rename_api(pipeline, aiohttp_client):
+    from app.web import build_app
+    proc, rec, published = pipeline
+
+    async def run_in_thread(fn, *a):
+        return fn(*a)
+
+    client = await aiohttp_client(build_app(proc, run_in_thread), headers={"X-UAE-LPR": "1"})
+    r = await client.post("/api/known/rename", json={"key": "DXB A 12345", "name": "Renamed"})
+    assert r.status == 200
+    names = {k["key"]: (k["name"], k["trusted"]) for k in await (await client.get("/api/known")).json()}
+    assert names["DXB A 12345"] == ("Renamed", True)
+    assert (await client.post("/api/known/rename", json={"key": "DXB Q 9", "name": "x"})).status == 404

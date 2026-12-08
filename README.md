@@ -62,7 +62,7 @@ Use the **official Add-on Store** (not HACS: HACS is for integrations, not add-o
 4. Start the add-on and open the **Log**. A healthy start looks like this:
 
    ```
-   UAE Plate Recognition 0.3.6
+   UAE Plate Recognition 0.3.7
    Loaded 2 known plates, 0 learned aliases, 0 emirate samples
    Running models on: openvino-cpu+gpu
    Frigate reachable at http://ccab4aaf-frigate:5000. Frigate cameras: backyard, front_gate

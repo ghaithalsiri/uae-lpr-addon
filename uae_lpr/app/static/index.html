@@ -197,17 +197,32 @@ async function renderKnown() {
       <input id="kname" placeholder="Name, e.g. My car">
       <button class="btn primary" id="kadd">Add trusted plate</button>
     </div>
-    <table><thead><tr><th>Plate</th><th>Name</th><th>Type</th><th></th></tr></thead><tbody>
-    ${rows.map(r => `<tr><td>${plateHtml(r.emirate, r.code, r.number)}</td><td>${esc(r.name)}</td>
+    <div style="overflow-x:auto"><table><thead><tr><th>Plate</th><th>Name</th><th>Type</th><th></th></tr></thead><tbody>
+    ${rows.map(r => `<tr><td>${plateHtml(r.emirate, r.code, r.number)}</td>
+      <td class="kn" data-key="${esc(r.key)}">${esc(r.name)}</td>
       <td><span class="chip ${r.trusted ? "ok" : ""}">${r.trusted ? "trusted" : "learned"}</span></td>
-      <td><button class="btn danger" data-key="${esc(r.key)}">Remove</button></td></tr>`).join("") || `<tr><td colspan=4 class="empty">No plates yet</td></tr>`}
-    </tbody></table>`;
+      <td><button class="btn" data-rename="${esc(r.key)}">✎ Rename</button>
+          <button class="btn danger" data-key="${esc(r.key)}">Remove</button></td></tr>`).join("") || `<tr><td colspan=4 class="empty">No plates yet</td></tr>`}
+    </tbody></table></div>`;
   $("#kadd").onclick = async () => {
     try {
       await post("api/known", { emirate: $("#kem").value, code: $("#kcode").value, number: $("#knum").value, name: $("#kname").value });
       toast("Plate added"); renderKnown();
     } catch (e) { toast(e.message); }
   };
+  v.querySelectorAll("button[data-rename]").forEach(b => b.onclick = () => {
+    const key = b.dataset.rename;
+    const cell = [...v.querySelectorAll("td.kn")].find(td => td.dataset.key === key);
+    const old = cell.textContent;
+    cell.innerHTML = `<input class="rn" value="${esc(old)}" style="width:120px"> <button class="btn primary rs">Save</button>`;
+    const input = $(".rn", cell); input.focus();
+    $(".rs", cell).onclick = async () => {
+      try {
+        await post("api/known/rename", { key, name: input.value });
+        toast("Renamed"); renderKnown();
+      } catch (e) { toast(e.message); }
+    };
+  });
   v.querySelectorAll("button[data-key]").forEach(b => b.onclick = async () => {
     await api(`api/known?key=${encodeURIComponent(b.dataset.key)}`, { method: "DELETE" }); renderKnown();
   });

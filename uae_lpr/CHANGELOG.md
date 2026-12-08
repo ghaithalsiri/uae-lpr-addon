@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.7
+- **✎ Rename** in the Plates tab. Renaming never changes whether a plate is trusted.
+- A name set in the UI is no longer overwritten by `known_plates` in the options on
+  restart.
+- The Plates table scrolls sideways on phones, so the buttons can always be reached.
+
 ## 0.3.6
 - Same-number plates: the name now shows each candidate's code, e.g.
   `My car (A) or Car 2 (B)`, so a mix-up in the registered names is easy to spot.

@@ -106,7 +106,7 @@ A read that includes the code is matched normally.
 | `default_emirate` | – | e.g. `DXB` if most cars you see are from Dubai |
 | `inference_device` | `auto` | `auto`, `intel_gpu`, `openvino_cpu` or `cpu`; falls back automatically |
 | `ocr_model` | `cct-s-v2-global-model` | `cct-xs-…` is roughly 3× faster (Raspberry Pi) and less accurate |
-| `known_plates` | – | `- plate: "DXB A 12345"` / `name: "My car"` |
+| `known_plates` | – | `- plate: "DXB A 12345"` / `name: "My car"`. You can also add, rename and remove plates in the **Plates** tab; a name changed there wins over the one here |
 | `mqtt_*` | auto | Leave empty to use the Mosquitto add-on |
 
 ## Hardware: Intel mini PC with Quick Sync and a Coral

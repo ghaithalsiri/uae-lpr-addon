@@ -374,6 +374,17 @@ class Processor:
         self.knowledge.add_known(kp)
         self.storage.save_known(kp)
 
+    def rename_plate(self, key: str, name: str) -> bool:
+        """Change a plate's name without changing whether it is trusted."""
+        kp = self.knowledge.known.get(key)
+        if kp is None:
+            return False
+        # A renamed option plate becomes a UI plate, so the options don't undo the rename.
+        source = "user" if kp.source in TRUSTED_SOURCES else kp.source
+        self.knowledge.add_known(KnownPlate(kp.plate, name, source))
+        self.storage.rename_known(key, name, source)
+        return True
+
     def unregister_plate(self, key: str) -> None:
         self.knowledge.remove_known(key)
         self.storage.delete_known(key)

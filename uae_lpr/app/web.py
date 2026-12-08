@@ -125,6 +125,14 @@ def build_app(processor: Processor, run_in_thread) -> web.Application:
         p.register_plate(plate, b.get("name", ""))
         return web.json_response({"ok": True, "key": plate.key})
 
+    @routes.post("/api/known/rename")
+    async def rename_known(req):
+        b = await _body(req)
+        name = str(b.get("name", "")).strip()[:60]
+        if not p.rename_plate(str(b.get("key", "")), name):
+            raise web.HTTPNotFound(text="Plate not found")
+        return web.json_response({"ok": True})
+
     @routes.delete(r"/api/reads/{id:\d+}")
     async def del_read(req):
         if not p.delete_read(int(req.match_info["id"])):
