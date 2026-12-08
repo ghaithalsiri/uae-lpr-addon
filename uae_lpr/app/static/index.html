@@ -79,6 +79,8 @@
   .edit .f-code { width: 60px; text-transform: uppercase; } .edit .f-num { width: 90px; } .edit .f-name { width: 130px; }
   .edit .f-model { width: 170px; } .edit .f-col { width: 100px; } .edit .f-notes { flex: 1 1 160px; min-width: 120px; }
   .edit .f-sub { width: 100%; font-size: 12px; color: var(--muted, #888); margin-top: 2px; }
+  table.visits { table-layout: fixed; min-width: 900px; }
+  .visits th:nth-child(-n+3) { width: 110px; } .visits td:nth-child(-n+3) { white-space: nowrap; } .visits th:nth-child(4) { width: 230px; } .visits th:nth-child(7) { width: 120px; }
   table { width: 100%; border-collapse: collapse; background: var(--card); border-radius: 12px; overflow: hidden; }
   th, td { padding: 9px 12px; border-bottom: 1px solid var(--line); text-align: left; }
   th { color: var(--muted); font-weight: 500; font-size: 12px; }
@@ -110,6 +112,7 @@
     <button data-tab="review" class="active">Review</button>
     <button data-tab="live">Live</button>
     <button data-tab="history">History</button>
+    <button data-tab="visits">Visits</button>
     <button data-tab="known">Plates</button>
     <button data-tab="learning">Learning</button>
     <button data-tab="test">Test image</button>
@@ -145,10 +148,22 @@ function span(sec) {
 }
 function ago(ts) { return ts ? `${span(Date.now() / 1000 - ts)} ago` : "never"; }
 // Arrival and departure: the start and end of the car's Frigate event.
-function visitText(r) {
-  if (!r.departed) return `<span title="arrived">⏵ ${when(r.ts)}</span>`;
+const LEFT_HINT = "No departure: the car is still there, or the read is from before 0.4.0, which didn't record departures";
+function leftText(r) {
+  if (!r.departed) return "";
   const sameDay = new Date(r.ts * 1000).toDateString() === new Date(r.departed * 1000).toDateString();
-  return `<span title="arrived → left (how long it stayed)">⏵ ${when(r.ts)} → ${sameDay ? clock(r.departed) : when(r.departed)} (${span(r.departed - r.ts)})</span>`;
+  return sameDay ? clock(r.departed) : when(r.departed);
+}
+function visitText(r) {
+  if (!r.departed) return `<span title="${LEFT_HINT}">Arrived ${when(r.ts)}</span>`;
+  return `<span title="arrived → left (how long it stayed)">Arrived ${when(r.ts)} → left ${leftText(r)} (${span(r.departed - r.ts)})</span>`;
+}
+// Which of your cars this one looks like (appearance model).
+function looksText(r) {
+  if (r.match_via === "appearance") return `<span class="chip ok" title="Two of your plates share this number; the car's look decided which one">recognised by look</span>`;
+  // Only worth showing when it adds something: not "My car · looks like My car".
+  if (!r.looks_like || r.looks_like === (r.plate_name || r.known_name)) return "";
+  return `<span title="appearance similarity ${pct(r.looks_score)}">👁 looks like ${esc(r.looks_like)}</span>`;
 }
 
 // Each emirate's plate, drawn after its real long (one row) and short (two row)
@@ -226,7 +241,7 @@ function readCard(r) {
     <div>${plateHtml(r.emirate, r.code, r.number)} ${r.known_name ? `<b>· ${esc(r.known_name)}</b>` : ""}</div>
     ${carLine(r)}
     <div class="meta">
-      <span>${esc(r.camera || "upload")}</span>${visitText(r)}
+      <span>${esc(r.camera || "upload")}</span>${visitText(r)}${looksText(r)}
       <span title="vote confidence">conf ${pct(r.confidence)}</span>
       <span title="raw OCR text">OCR “${esc(r.raw_text)}”</span>
       ${r.match_via ? `<span class="chip ok">${esc(r.match_via)} match</span>` : ""}
@@ -340,7 +355,7 @@ async function renderKnown() {
       <td>${esc(r.name)}</td>
       <td>${r.colour ? `<span class="swatch" style="background:${swatch(r.colour)}"></span> ` : ""}${esc([r.make_model, r.colour, r.body_type].filter(Boolean).join(" · "))}</td>
       <td class="hint">${esc(r.notes || "")}</td>
-      <td class="hint" style="white-space:nowrap" title="reads of this plate">${r.visits || 0}× · ${ago(r.last_seen)}</td>
+      <td class="hint" style="white-space:nowrap"><a href="#" data-visits="${esc(r.code + r.number)}" title="Show this plate's visits">${r.visits || 0}× · ${ago(r.last_seen)}</a></td>
       <td><span class="chip ${r.trusted ? "ok" : ""}">${r.trusted ? "trusted" : "learned"}</span></td>
       <td style="white-space:nowrap"><button class="btn" data-edit="${i}">✎ Edit</button>
           <button class="btn danger" data-key="${esc(r.key)}">Remove</button></td></tr>`).join("") || `<tr><td colspan=7 class="empty">No plates yet</td></tr>`}
@@ -352,6 +367,9 @@ async function renderKnown() {
       toast("Plate added"); renderKnown();
     } catch (e) { toast(e.message); }
   };
+  v.querySelectorAll("a[data-visits]").forEach(a => a.onclick = (e) => {
+    e.preventDefault(); window._vq = a.dataset.visits; tab = "visits"; render();
+  });
   v.querySelectorAll("button[data-edit]").forEach(b => b.onclick = () => {
     const r = rows[+b.dataset.edit], tr = b.closest("tr");
     tr.innerHTML = `<td>${plateHtml(r.emirate, r.code, r.number)}</td><td colspan=6><div class="kedit">
@@ -377,6 +395,44 @@ async function renderKnown() {
   });
 }
 
+// Visits: every car that came, by day, with arrival, departure and how long it stayed.
+async function renderVisits() {
+  const v = $("#view");
+  v.innerHTML = `
+    <div class="toolbar">
+      <input id="vq" placeholder="Plate, name, model, colour…" value="${esc(window._vq || "")}" style="min-width:240px">
+      <label><input type="checkbox" id="vmine" ${window._vmine ? "checked" : ""}> only my cars</label>
+      <span class="hint">Arrival and departure are the start and end of the car's Frigate event. Click a row to see the read.</span>
+    </div><div id="vlist"></div>`;
+  const load = async () => {
+    if (!$("#vq")) return;
+    window._vq = $("#vq").value; window._vmine = $("#vmine").checked;
+    let rows = await api(`api/reads?status=visits&q=${encodeURIComponent(window._vq)}&limit=500`);
+    if (window._vmine) rows = rows.filter(r => r.plate_name || r.known_name);
+    const days = {};
+    rows.forEach(r => (days[new Date(r.ts * 1000).toDateString()] ||= []).push(r));
+    $("#vlist").innerHTML = Object.entries(days).map(([day, list]) => `
+      <h2>${esc(new Date(list[0].ts * 1000).toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" }))}
+        <span class="hint">${list.length} visit${list.length > 1 ? "s" : ""}</span></h2>
+      <div style="overflow-x:auto"><table class="visits"><thead><tr><th>Arrived</th><th>Left</th><th>Stayed</th><th>Plate</th><th>Name</th><th>Car</th><th>Camera</th></tr></thead><tbody>
+      ${list.map(r => `<tr data-q="${esc(r.code + r.number)}" style="cursor:pointer">
+        <td>${clock(r.ts)}</td>
+        <td ${r.departed ? "" : `title="${LEFT_HINT}"`}>${r.departed ? leftText(r) : "–"}</td>
+        <td>${r.departed ? span(r.departed - r.ts) : ""}</td>
+        <td>${plateHtml(r.emirate, r.code, r.number)}</td>
+        <td>${esc(r.plate_name || r.known_name || "")} ${looksText(r)}</td>
+        <td class="hint">${esc([r.make_model, r.plate_colour || r.vehicle_colour, r.plate_body || r.body_type].filter(Boolean).join(" · "))}</td>
+        <td class="hint">${esc(r.camera || "")}</td></tr>`).join("")}
+      </tbody></table></div>`).join("") || `<div class="empty">No visits yet.</div>`;
+    $("#vlist").querySelectorAll("tr[data-q]").forEach(tr => tr.onclick = () => {
+      window._q = tr.dataset.q; tab = "history"; render();
+    });
+  };
+  $("#vq").addEventListener("input", () => { clearTimeout(window._vt); window._vt = setTimeout(load, 300); });
+  $("#vmine").addEventListener("change", load);
+  await load();
+}
+
 async function renderLearning() {
   const s = await api("api/learning");
   const st = s.reads_by_status || {};
@@ -392,6 +448,15 @@ async function renderLearning() {
     </div>
     <p class="hint">OCR model: <code>${esc(s.ocr_model)}</code> · running on <code>${esc(s.inference_device)}</code>
       · body type and appearance: ${s.vehicle_model ? `on (CPU${s.vehicle_model_ms ? `, ${s.vehicle_model_ms} ms per car` : ""}), ${s.cars_learned} of your cars learned by look` : "off"}</p>
+    ${s.vehicle_model ? `<h2>Your cars by their look</h2>
+    <p class="hint">Pictures of each of your cars the appearance model has learned, from reads you confirmed or that read the full plate.
+    From 2 pictures a car is recognised by its look: when two of your plates share a number and only the number is read, the read shows
+    <span class="chip ok">recognised by look</span>, and other reads show <i>👁 looks like …</i>. More pictures (day and night) make it surer.</p>
+    <div style="overflow-x:auto"><table><thead><tr><th>Plate</th><th>Name</th><th>Pictures learned</th></tr></thead><tbody>
+    ${(s.cars_by_look || []).map(c => `<tr><td>${plateHtml(c.emirate, c.code, c.number)}</td><td>${esc(c.name || "")}</td>
+      <td>${c.samples >= 2 ? `<span class="chip ok">${c.samples} · recognised</span>` : `<span class="chip">${c.samples} · needs ${2 - c.samples} more</span>`}</td></tr>`).join("")
+      || `<tr><td colspan=3 class="empty">Register your cars in Plates first</td></tr>`}
+    </tbody></table></div>` : ""}
     <h2>Emirate recognition</h2>
     <p class="hint">The OCR reads only the code and number, so the emirate comes from the plate's look.
     Ajman's red writing and Abu Dhabi's red logo are recognised from the start. Every other emirate is learned
@@ -485,6 +550,7 @@ async function render() {
   try {
     if (tab === "review") await renderReads("review");
     if (tab === "history") await renderReads("history");
+    if (tab === "visits") await renderVisits();
     if (tab === "known") await renderKnown();
     if (tab === "learning") await renderLearning();
     if (tab === "test") renderTest();

@@ -70,7 +70,7 @@ class Storage:
     # Columns added after the first release, created on older databases.
     ADDED_COLUMNS = {
         "reads": {"vehicle_colour": "TEXT", "body_type": "TEXT", "appearance": "BLOB",
-                  "departed": "REAL"},
+                  "departed": "REAL", "looks_like": "TEXT", "looks_score": "REAL"},
         "known_plates": {"make_model": "TEXT", "colour": "TEXT", "notes": "TEXT", "body_type": "TEXT"},
     }
 
@@ -134,6 +134,8 @@ class Storage:
         where, args = [], []
         if status == "review":
             where.append("r.status='auto'")
+        elif status == "visits":  # every car that came: all reads but "not a plate"
+            where.append("r.status!='rejected'")
         elif status:
             where.append("r.status=?")
             args.append(status)
@@ -160,7 +162,7 @@ class Storage:
             args += [s, s, t, t, t, t, t, t, t, t]
         sql = ("SELECT r.id,r.ts,r.camera,r.event_id,r.raw_text,r.ocr_confidence,r.emirate,r.code,"
                "r.number,r.confidence,r.frames,r.match_via,r.known_name,r.status,r.has_crop,"
-               "r.has_vehicle,r.vehicle_colour,r.body_type,r.departed,k.make_model,k.colour AS plate_colour,k.notes,k.name AS plate_name,k.body_type AS plate_body "
+               "r.has_vehicle,r.vehicle_colour,r.body_type,r.departed,r.looks_like,r.looks_score,k.make_model,k.colour AS plate_colour,k.notes,k.name AS plate_name,k.body_type AS plate_body "
                "FROM reads r LEFT JOIN known_plates k "
                "ON k.code=r.code AND k.number=r.number AND k.emirate=r.emirate")
         if where:

@@ -813,6 +813,10 @@ def test_appearance_tells_your_two_cars_with_one_number_apart(pipeline):
     r = published[-1]
     assert (r["name"], r["code"], r["match"], r["known"]) == ("Car 2", "B", "appearance", True)
     assert r["body_type"] == "car" and r["looks_like"] == "Car 2"
+    stored = proc.storage.list_reads(status="visits")[0]
+    assert (stored["match_via"], stored["looks_like"]) == ("appearance", "Car 2")
+    cars = {c["name"]: c["samples"] for c in proc.learning_summary()["cars_by_look"]}
+    assert cars == {"My car": 3, "Car 2": 3}
 
     # A car that looks like neither: still not guessed.
     proc.gallery = type(proc.gallery)()
@@ -859,8 +863,10 @@ def test_arrival_departure_and_visits(pipeline):
     proc.end_event("ev2", ended=started + 7200)  # Frigate's end comes later
     assert st.list_reads()[0]["departed"] == started + 7200
 
+    proc.reject(st.list_reads()[0]["id"])
+    assert len(st.list_reads(status="visits")) == 1  # "not a plate" isn't a visit
     k = [x for x in st.list_known() if x["key"] == "DXB A 12345"][0]
-    assert k["visits"] == 2 and k["last_seen"] == st.list_reads()[0]["ts"]
+    assert k["visits"] == 1
 
 
 def test_body_type_filter_and_search(pipeline):

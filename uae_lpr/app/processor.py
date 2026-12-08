@@ -366,6 +366,7 @@ class Processor:
             code=result["code"], number=result["number"], confidence=result["confidence"],
             frames=len(st.voter.frames), match_via=result["match"], known_name=result["name"],
             vehicle_colour=st.vehicle_colour, body_type=st.body_type,
+            looks_like=result["looks_like"], looks_score=result["looks_like_score"] or None,
         )
         if st.read_id is None:
             st.read_id = self.storage.insert_read(
@@ -514,5 +515,11 @@ class Processor:
             "vehicle_model": self.vehicle_model is not None,
             "vehicle_model_ms": round(self.vehicle_model.ms, 1) if self.vehicle_model else None,
             "cars_learned": sum(1 for k in self.knowledge.known if self.gallery.samples(k) >= 2),
+            # Your cars and how many pictures of each the appearance model has learned.
+            "cars_by_look": sorted(
+                ({"key": k, "name": kp.name, "emirate": kp.plate.emirate, "code": kp.plate.code,
+                  "number": kp.plate.number, "samples": self.gallery.samples(k)}
+                 for k, kp in self.knowledge.known.items() if kp.source in TRUSTED_SOURCES),
+                key=lambda c: (-c["samples"], c["name"] or c["key"])),
             **self.storage.stats(),
         }

@@ -201,11 +201,14 @@ mqtt:
 ## Arrival, departure and visits
 
 Each read keeps when the car **arrived** (the start of its Frigate event) and when it
-**left** (the end of the event). History shows them as `⏵ 10:42 → 11:30 (48 min)`. A car
-that is still parked has no departure yet: Frigate ends its event when it drives away.
+**left** (the end of the event). The **Visits** tab lists every car day by day with its
+arrival, departure and how long it stayed (tick *only my cars* for your own cars), and each
+card shows `Arrived 10:42 → left 11:30 (48 min)`. A car that is still parked has no
+departure yet: Frigate ends its event when it drives away. Reads from before 0.4.0 have no
+departure either.
 
 The **Seen** column in **Plates** shows how many times each plate was read and when it was
-last seen. Home Assistant gets, with each read:
+last seen; click it to open that plate's visits. Home Assistant gets, with each read:
 
 * `arrived`: the arrival time (Unix time).
 * `visits_before` and `last_visit`: earlier reads of this plate and the last one's time.
@@ -227,8 +230,14 @@ GPU or the Coral, so Frigate isn't slowed down. It gives:
   Assistant gets `looks_like`: which of your cars this one looks like, for information
   only (`known` never depends on it alone).
 
-The **Learning** tab shows whether it's on, how long it takes per car, and how many of your
-cars it has learned.
+Where to see it:
+
+* **Learning → Your cars by their look:** each of your cars with the number of pictures
+  learned; from 2 it shows *recognised*.
+* **On a read:** a green **recognised by look** chip when the look decided between two of
+  your cars with the same number, or *👁 looks like My car* when the car looks like one of
+  yours (shown only when it adds something, e.g. on a read whose plate wasn't matched).
+* **Home Assistant:** `match: appearance` and `looks_like`.
 
 After an update, reads saved by older versions are measured once from their saved car
 pictures, in the background and slowly, so your confirmed reads teach it straight away.

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.4
+- **Visits tab:** every car that came, day by day, with arrival, departure and how long it
+  stayed; *only my cars* filter; click a row to open the read. The **Seen** column in
+  Plates opens that plate's visits.
+- **Your cars by their look** in the Learning tab: pictures learned per car and which are
+  recognised.
+- Reads show **recognised by look** when the look decided between two of your cars, and
+  *looks like …* when a car looks like one of yours. Arrival and departure are now spelled
+  out (`Arrived … → left … (48 min)`).
+
 ## 0.4.3
 - **Set the body type yourself:** the Fix form and the plate **✎ Edit** have a body type
   choice. What you set wins over the detected type (which can be wrong, e.g. an SUV seen
