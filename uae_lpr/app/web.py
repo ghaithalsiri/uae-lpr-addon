@@ -20,6 +20,7 @@ from .bridge import camera_names
 from .learning import EventVoter
 from .processor import Processor
 from .uae_plates import EMIRATES, UNKNOWN, Plate, is_valid_number, normalize, parse_key
+from .vehicle import COLOURS
 
 log = logging.getLogger(__name__)
 STATIC = Path(__file__).parent / "static"
@@ -68,7 +69,8 @@ def build_app(processor: Processor, run_in_thread) -> web.Application:
         rows = p.storage.list_reads(
             status=q.get("status") or None, camera=q.get("camera") or None,
             search=q.get("q") or None, limit=min(int(q.get("limit", 60)), 500),
-            offset=int(q.get("offset", 0)))
+            offset=int(q.get("offset", 0)), colour=q.get("colour") or None,
+            emirate=q.get("emirate") or None)
         for r in rows:
             r["display"] = Plate(r["code"] or "", r["number"] or "", r["emirate"] or UNKNOWN).display
         return web.json_response(rows)
@@ -135,6 +137,23 @@ def build_app(processor: Processor, run_in_thread) -> web.Application:
         if not p.rename_plate(str(b.get("key", "")), name):
             raise web.HTTPNotFound(text="Plate not found")
         return web.json_response({"ok": True})
+
+    @routes.post("/api/known/details")
+    async def known_details(req):
+        """Name plus your details for a plate: car model, colour, notes."""
+        b = await _body(req)
+        key = str(b.get("key", ""))
+        name = str(b.get("name", "")).strip()[:60]
+        if not p.rename_plate(key, name):
+            raise web.HTTPNotFound(text="Plate not found")
+        clip = lambda k, n: " ".join(str(b.get(k, "")).split())[:n]  # noqa: E731
+        p.storage.set_known_details(key, clip("make_model", 60), clip("colour", 30).lower(),
+                                    clip("notes", 200))
+        return web.json_response({"ok": True})
+
+    @routes.get("/api/colours")
+    async def colours(_):
+        return web.json_response(COLOURS)
 
     @routes.delete(r"/api/reads/{id:\d+}")
     async def del_read(req):

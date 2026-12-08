@@ -87,6 +87,10 @@
   .empty { color: var(--muted); padding: 40px; text-align: center; }
   h2 { font-size: 15px; margin: 22px 0 10px; }
   .hint { color: var(--muted); font-size: 13px; max-width: 760px; }
+  .meta.car { color: var(--text); align-items: center; }
+  .swatch { display: inline-block; width: 12px; height: 12px; border-radius: 50%; border: 1px solid #888; vertical-align: middle; }
+  .kedit { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .kedit input { width: 140px; } .kedit .kno { width: 220px; }
   .live { display: flex; flex-direction: column; gap: 12px; max-width: 960px; }
   .live .frame { position: relative; background: #000; border-radius: 12px; overflow: hidden; aspect-ratio: 16 / 9; display: flex; align-items: center; justify-content: center; }
   .live .frame img { width: 100%; height: 100%; object-fit: contain; display: block; }
@@ -115,6 +119,7 @@
 <script>
 const $ = (s, el = document) => el.querySelector(s);
 let EMIRATES = {};
+let COLOURS = [];
 // Made-up example plates for the design gallery.
 const SAMPLE = { DXB: ["K", "31642"], AUH: ["16", "4821"], SHJ: ["3", "25817"], AJM: ["B", "61473"],
                  UAQ: ["D", "20958"], RAK: ["C", "47302"], FUJ: ["F", "13579"] };
@@ -176,6 +181,19 @@ function statusChip(s) {
   return `<span class="chip ${cls}">${s === "auto" ? "unreviewed" : s}</span>`;
 }
 
+// Car model and colour: what you entered for the plate, else the measured colour.
+function carLine(r) {
+  const colour = r.plate_colour || r.vehicle_colour;
+  const parts = [r.make_model, colour].filter(Boolean);
+  if (!parts.length && !r.notes) return "";
+  return `<div class="meta car">${colour ? `<span class="swatch" style="background:${swatch(colour)}"></span>` : ""}
+    <span>${esc(parts.join(" · "))}</span>${r.notes ? `<span title="your notes">📝 ${esc(r.notes)}</span>` : ""}
+    ${!r.plate_colour && r.vehicle_colour ? `<span class="hint" title="measured from the car picture">(colour measured)</span>` : ""}</div>`;
+}
+function swatch(c) {
+  return { white: "#f5f5f5", silver: "#c0c4c8", grey: "#808488", black: "#111", red: "#c62828", orange: "#ef6c00",
+           yellow: "#fbc02d", gold: "#c9a227", green: "#2e7d32", blue: "#1565c0", purple: "#6a1b9a", brown: "#6d4c41" }[c.toLowerCase()] || "transparent";
+}
 function readCard(r) {
   const el = document.createElement("div");
   el.className = "card";
@@ -185,6 +203,7 @@ function readCard(r) {
       ${r.has_vehicle ? `<img class="vehicle" src="api/reads/${r.id}/vehicle.jpg" alt="vehicle">` : ""}
     </div>
     <div>${plateHtml(r.emirate, r.code, r.number)} ${r.known_name ? `<b>· ${esc(r.known_name)}</b>` : ""}</div>
+    ${carLine(r)}
     <div class="meta">
       <span>${esc(r.camera || "upload")}</span><span>${when(r.ts)}</span>
       <span title="vote confidence">conf ${pct(r.confidence)}</span>
@@ -242,20 +261,25 @@ async function renderReads(status) {
   const v = $("#view");
   v.innerHTML = `
     <div class="toolbar">
-      <input id="q" placeholder="Search plate / name" value="${esc(window._q || "")}">
+      <input id="q" placeholder="Search plate, name, model, colour, notes" value="${esc(window._q || "")}" style="min-width:240px">
+      <select id="fcol" title="Car colour"><option value="">Any colour</option>${COLOURS.map(c => `<option ${c === window._fcol ? "selected" : ""}>${c}</option>`).join("")}</select>
+      <select id="fem" title="Emirate"><option value="">Any emirate</option>${Object.entries(EMIRATES).map(([k, n]) => `<option value="${k}" ${k === window._fem ? "selected" : ""}>${n}</option>`).join("")}</select>
       ${status === "review" ? `<span class="hint">Confirm or fix each read. Every answer teaches the recogniser: character confusions, emirate looks and recurring plates.</span>` :
         `<select id="st"><option value="">All</option><option value="auto">Unreviewed</option><option value="confirmed">Confirmed</option><option value="corrected">Corrected</option><option value="rejected">Rejected</option></select>`}
     </div><div class="grid" id="grid"></div>`;
   const load = async () => {
     const st = status === "review" ? "review" : ($("#st")?.value || "");
     const q = $("#q").value; window._q = q;
-    const rows = await api(`api/reads?status=${st}&q=${encodeURIComponent(q)}&limit=120`);
+    window._fcol = $("#fcol").value; window._fem = $("#fem").value;
+    const rows = await api(`api/reads?status=${st}&q=${encodeURIComponent(q)}&colour=${encodeURIComponent(window._fcol)}&emirate=${window._fem}&limit=120`);
     const g = $("#grid"); g.innerHTML = "";
     if (!rows.length) g.innerHTML = `<div class="empty">${status === "review" ? "Nothing to review. 🎉" : "No reads yet."}</div>`;
     rows.forEach(r => g.appendChild(readCard(r)));
   };
   $("#q").addEventListener("input", () => { clearTimeout(window._t); window._t = setTimeout(load, 300); });
   $("#st")?.addEventListener("change", load);
+  $("#fcol").addEventListener("change", load);
+  $("#fem").addEventListener("change", load);
   await load();
 }
 
@@ -272,29 +296,37 @@ async function renderKnown() {
       <input id="kname" placeholder="Name, e.g. My car">
       <button class="btn primary" id="kadd">Add trusted plate</button>
     </div>
-    <div style="overflow-x:auto"><table><thead><tr><th>Plate</th><th>Name</th><th>Type</th><th></th></tr></thead><tbody>
-    ${rows.map(r => `<tr><td>${plateHtml(r.emirate, r.code, r.number)}</td>
-      <td class="kn" data-key="${esc(r.key)}">${esc(r.name)}</td>
+    <div style="overflow-x:auto"><table><thead><tr><th>Plate</th><th>Name</th><th>Car</th><th>Notes</th><th>Type</th><th></th></tr></thead><tbody>
+    ${rows.map((r, i) => `<tr data-i="${i}"><td>${plateHtml(r.emirate, r.code, r.number)}</td>
+      <td>${esc(r.name)}</td>
+      <td>${r.colour ? `<span class="swatch" style="background:${swatch(r.colour)}"></span> ` : ""}${esc([r.make_model, r.colour].filter(Boolean).join(" · "))}</td>
+      <td class="hint">${esc(r.notes || "")}</td>
       <td><span class="chip ${r.trusted ? "ok" : ""}">${r.trusted ? "trusted" : "learned"}</span></td>
-      <td><button class="btn" data-rename="${esc(r.key)}">✎ Rename</button>
-          <button class="btn danger" data-key="${esc(r.key)}">Remove</button></td></tr>`).join("") || `<tr><td colspan=4 class="empty">No plates yet</td></tr>`}
-    </tbody></table></div>`;
+      <td style="white-space:nowrap"><button class="btn" data-edit="${i}">✎ Edit</button>
+          <button class="btn danger" data-key="${esc(r.key)}">Remove</button></td></tr>`).join("") || `<tr><td colspan=6 class="empty">No plates yet</td></tr>`}
+    </tbody></table></div>
+    <datalist id="colourlist">${COLOURS.map(c => `<option value="${c}">`).join("")}</datalist>`;
   $("#kadd").onclick = async () => {
     try {
       await post("api/known", { emirate: $("#kem").value, code: $("#kcode").value, number: $("#knum").value, name: $("#kname").value });
       toast("Plate added"); renderKnown();
     } catch (e) { toast(e.message); }
   };
-  v.querySelectorAll("button[data-rename]").forEach(b => b.onclick = () => {
-    const key = b.dataset.rename;
-    const cell = [...v.querySelectorAll("td.kn")].find(td => td.dataset.key === key);
-    const old = cell.textContent;
-    cell.innerHTML = `<input class="rn" value="${esc(old)}" style="width:120px"> <button class="btn primary rs">Save</button>`;
-    const input = $(".rn", cell); input.focus();
-    $(".rs", cell).onclick = async () => {
+  v.querySelectorAll("button[data-edit]").forEach(b => b.onclick = () => {
+    const r = rows[+b.dataset.edit], tr = b.closest("tr");
+    tr.innerHTML = `<td>${plateHtml(r.emirate, r.code, r.number)}</td><td colspan=5><div class="kedit">
+      <input class="kn" placeholder="Name" value="${esc(r.name || "")}">
+      <input class="km" placeholder="Make and model, e.g. Toyota Land Cruiser" value="${esc(r.make_model || "")}">
+      <input class="kc" placeholder="Colour" list="colourlist" value="${esc(r.colour || "")}">
+      <input class="kno" placeholder="Notes, e.g. driver, company" value="${esc(r.notes || "")}">
+      <button class="btn primary ks">Save</button><button class="btn kx">Cancel</button></div></td>`;
+    $(".kn", tr).focus();
+    $(".kx", tr).onclick = () => renderKnown();
+    $(".ks", tr).onclick = async () => {
       try {
-        await post("api/known/rename", { key, name: input.value });
-        toast("Renamed"); renderKnown();
+        await post("api/known/details", { key: r.key, name: $(".kn", tr).value, make_model: $(".km", tr).value,
+                                          colour: $(".kc", tr).value, notes: $(".kno", tr).value });
+        toast("Saved"); renderKnown();
       } catch (e) { toast(e.message); }
     };
   });
@@ -417,7 +449,7 @@ async function render() {
   } catch (e) { $("#view").innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
 }
 $("#tabs").addEventListener("click", (e) => { if (e.target.dataset.tab) { tab = e.target.dataset.tab; render(); } });
-api("api/emirates").then(e => { EMIRATES = e; render(); });
+Promise.all([api("api/emirates"), api("api/colours")]).then(([e, c]) => { EMIRATES = e; COLOURS = c; render(); });
 </script>
 </body>
 </html>

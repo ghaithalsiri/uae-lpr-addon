@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.16
+- **Car details** for your plates: in the Plates tab, **✎ Edit** sets the name, make and
+  model, colour and notes.
+- **Car colour** is measured from the car picture of every read (white, silver, grey,
+  black, red, blue, ...). Not at night: infrared pictures have no colour.
+- **Search and filter** in Review and History: the search box also finds the model,
+  colour, notes and name; new filters for colour and emirate.
+- Each card shows the car's model, colour and your notes. Home Assistant gets
+  `vehicle_colour`, `make_model`, `plate_colour` and `notes` as attributes.
+
 ## 0.3.15
 - **Live** tab: the live view of your cameras, from Frigate, with the last plate read on
   that camera underneath. Works in the Home Assistant app (Frigate's address doesn't have

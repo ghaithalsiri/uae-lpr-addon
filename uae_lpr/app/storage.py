@@ -62,8 +62,22 @@ class Storage:
         self._lock = threading.RLock()
         with self._lock:
             self._db.executescript(SCHEMA)
+            self._migrate()
             self._db.execute("PRAGMA journal_mode=WAL")
             self._db.commit()
+
+    # Columns added after the first release, created on older databases.
+    ADDED_COLUMNS = {
+        "reads": {"vehicle_colour": "TEXT"},
+        "known_plates": {"make_model": "TEXT", "colour": "TEXT", "notes": "TEXT"},
+    }
+
+    def _migrate(self) -> None:
+        for table, cols in self.ADDED_COLUMNS.items():
+            have = {r[1] for r in self._db.execute(f"PRAGMA table_info({table})")}
+            for col, kind in cols.items():
+                if col not in have:
+                    self._db.execute(f"ALTER TABLE {table} ADD COLUMN {col} {kind}")
 
     # ------------------------------------------------------------ helpers
     def _exec(self, sql: str, args: tuple = ()) -> sqlite3.Cursor:
@@ -109,25 +123,42 @@ class Storage:
         return rows[0] if rows else None
 
     def list_reads(self, status: str | None = None, camera: str | None = None,
-                   search: str | None = None, limit: int = 50, offset: int = 0) -> list[dict]:
+                   search: str | None = None, limit: int = 50, offset: int = 0,
+                   colour: str | None = None, emirate: str | None = None) -> list[dict]:
+        """Reads, newest first, with the registered plate's details (model,
+        colour, notes) when the plate is one of yours. ``search`` matches the
+        plate, the OCR text, the name, the car's colour and your details."""
         where, args = [], []
         if status == "review":
-            where.append("status='auto'")
+            where.append("r.status='auto'")
         elif status:
-            where.append("status=?")
+            where.append("r.status=?")
             args.append(status)
         if camera:
-            where.append("camera=?")
+            where.append("r.camera=?")
             args.append(camera)
+        if emirate:
+            where.append("r.emirate=?")
+            args.append(emirate)
+        if colour:
+            # The colour you entered for a plate wins over the measured one.
+            where.append("LOWER(COALESCE(NULLIF(k.colour,''), r.vehicle_colour, '')) LIKE ?")
+            args.append(f"%{colour.lower()}%")
         if search:
-            where.append("(code||number LIKE ? OR raw_text LIKE ? OR known_name LIKE ?)")
+            where.append("(r.code||r.number LIKE ? OR r.raw_text LIKE ? OR r.known_name LIKE ? "
+                         "OR r.vehicle_colour LIKE ? OR k.make_model LIKE ? OR k.colour LIKE ? "
+                         "OR k.notes LIKE ? OR k.name LIKE ?)")
             s = f"%{search.upper().replace(' ', '')}%"
-            args += [s, s, f"%{search}%"]
-        sql = "SELECT id,ts,camera,event_id,raw_text,ocr_confidence,emirate,code,number,confidence," \
-              "frames,match_via,known_name,status,has_crop,has_vehicle FROM reads"
+            t = f"%{search.strip()}%"
+            args += [s, s, t, t, t, t, t, t]
+        sql = ("SELECT r.id,r.ts,r.camera,r.event_id,r.raw_text,r.ocr_confidence,r.emirate,r.code,"
+               "r.number,r.confidence,r.frames,r.match_via,r.known_name,r.status,r.has_crop,"
+               "r.has_vehicle,r.vehicle_colour,k.make_model,k.colour AS plate_colour,k.notes "
+               "FROM reads r LEFT JOIN known_plates k "
+               "ON k.code=r.code AND k.number=r.number AND k.emirate=r.emirate")
         if where:
             sql += " WHERE " + " AND ".join(where)
-        sql += " ORDER BY ts DESC LIMIT ? OFFSET ?"
+        sql += " ORDER BY r.ts DESC LIMIT ? OFFSET ?"
         return self._query(sql, (*args, limit, offset))
 
     def verified_reads(self) -> list[dict]:
@@ -184,6 +215,14 @@ class Storage:
 
     def rename_known(self, key: str, name: str, source: str) -> None:
         self._exec("UPDATE known_plates SET name=?, source=? WHERE key=?", (name, source, key))
+
+    def known_details(self, key: str) -> dict:
+        rows = self._query("SELECT make_model, colour, notes FROM known_plates WHERE key=?", (key,))
+        return rows[0] if rows else {}
+
+    def set_known_details(self, key: str, make_model: str, colour: str, notes: str) -> None:
+        self._exec("UPDATE known_plates SET make_model=?, colour=?, notes=? WHERE key=?",
+                   (make_model, colour, notes, key))
 
     def delete_known(self, key: str) -> None:
         self._exec("DELETE FROM known_plates WHERE key=?", (key,))

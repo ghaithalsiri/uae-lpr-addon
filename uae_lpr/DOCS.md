@@ -169,6 +169,21 @@ mqtt:
 * At night, IR-lit plates read well. Avoid motion blur with a fast shutter if your camera
   allows it.
 
+## Car details, colour and search
+
+* **Your details:** in **Plates**, tap **✎ Edit** on a plate to set its name, make and
+  model (e.g. `Toyota Land Cruiser`), colour and notes (driver, company...).
+* **Measured colour:** the colour of every car is measured from its picture: white,
+  silver, grey, black, red, orange, yellow, gold, green, blue, purple or brown. It is
+  approximate (white in shade can show as silver) and is not measured at night, as
+  infrared pictures have no colour. A colour you entered for a plate always wins.
+* **Search:** the search box in Review and History finds the plate, the OCR text, the
+  name, the model, the colour and your notes. The **colour** and **emirate** filters
+  narrow it down, e.g. every red car, or every Abu Dhabi plate.
+* **Home Assistant:** each result also carries `vehicle_colour` (measured), and for your
+  plates `make_model`, `plate_colour` and `notes`, for use in automations and
+  notifications.
+
 ## Live view
 
 The **Live** tab shows each camera set in `cameras` live from Frigate (5 frames a second,

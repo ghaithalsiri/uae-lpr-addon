@@ -20,6 +20,9 @@ cameras and returns the emirate, the category code and the number (`Dubai A 1234
   result is written back to Frigate (sub label and recognised plate).
 * **Review UI** in the HA sidebar (Ingress): confirm, fix, reject or delete reads, manage
   plates, watch your cameras live, and watch accuracy improve.
+* **Car details and search.** Add the make, model, colour and notes to your plates. Every
+  read's car colour is measured, and you can search and filter by plate, name, model,
+  colour, notes and emirate.
 * **Optional training tool** for a UAE-specific OCR model that also predicts the emirate.
 
 ## Supported plates

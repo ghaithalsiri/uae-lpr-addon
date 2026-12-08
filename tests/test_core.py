@@ -646,3 +646,78 @@ async def test_live_view_only_serves_configured_cameras(pipeline, aiohttp_client
     assert (await client.get("/api/live/Backyard/latest.jpg")).status == 404
     assert (await client.get("/api/live/..%2Fconfig/latest.jpg")).status == 404
     assert asked == ["/api/Front_Gate/latest.jpg", "/api/Front_Gate"]
+
+
+# ------------------------------------------------------- car details & colour
+def _car(bgr):
+    car = np.full((120, 200, 3), (90, 95, 100), np.uint8)
+    car[30:110, 20:180] = bgr
+    car[30:60, 50:150] = (40, 45, 50)  # windscreen
+    noise = np.random.default_rng(0).integers(-10, 10, car.shape)
+    return np.clip(car.astype(int) + noise, 0, 255).astype(np.uint8)
+
+
+def test_vehicle_colour():
+    from app.vehicle import vehicle_colour
+    for name, bgr in {"white": (238, 238, 240), "black": (25, 25, 28), "red": (30, 30, 200),
+                      "blue": (160, 80, 20), "silver": (165, 165, 170)}.items():
+        assert vehicle_colour(_car(bgr)) == name
+    # Infrared (night) pictures have no colour: no guess.
+    grey = np.repeat(_car((30, 30, 200)).mean(axis=2, keepdims=True), 3, axis=2).astype(np.uint8)
+    assert vehicle_colour(grey) is None
+    assert vehicle_colour(None) is None
+
+
+def test_older_database_gets_the_new_columns(tmp_path):
+    import sqlite3
+    db = sqlite3.connect(tmp_path / "uae_lpr.db")
+    from app.storage import SCHEMA  # the tables as the first release made them
+    db.executescript(SCHEMA)
+    db.execute("INSERT INTO known_plates VALUES ('DXB A 12345','DXB','A','12345','My car','user',0)")
+    db.commit()
+    db.close()
+    st = Storage(tmp_path)
+    st.set_known_details("DXB A 12345", "Toyota Land Cruiser", "white", "")
+    assert st.known_details("DXB A 12345")["make_model"] == "Toyota Land Cruiser"
+
+
+def test_car_details_search_and_colour_filter(pipeline):
+    proc, rec, published = pipeline
+    st = proc.storage
+    st.set_known_details("DXB A 12345", "Toyota Land Cruiser", "white", "dad's car")
+    rec.queue = [("A12345", 0.9)]
+    proc.add_image("ev-a", "gate", "car", _car((238, 238, 240)), (0, 0, 200, 120))
+    proc.end_event("ev-a")
+    assert published[-1]["make_model"] == "Toyota Land Cruiser"
+    assert published[-1]["vehicle_colour"] == "white"
+    rec.queue = [("K31642", 0.9)] * 3
+    for _ in range(3):
+        proc.add_image("ev-k", "gate", "car", _car((30, 30, 200)), (0, 0, 200, 120))
+    proc.end_event("ev-k")
+    assert published[-1]["vehicle_colour"] == "red"
+    plates = lambda **kw: [r["number"] for r in st.list_reads(**kw)]  # noqa: E731
+    assert plates(search="cruiser") == ["12345"]
+    assert plates(search="dad") == ["12345"]
+    assert plates(colour="red") == ["31642"]
+    assert plates(colour="white") == ["12345"]
+    assert plates(search="red") == ["31642"]
+    assert plates(emirate="DXB") == ["12345"]  # the other has no emirate set
+    row = st.list_reads(search="cruiser")[0]
+    assert (row["make_model"], row["plate_colour"], row["vehicle_colour"]) == ("Toyota Land Cruiser", "white", "white")
+
+
+async def test_known_details_api(pipeline, aiohttp_client):
+    from app.web import build_app
+    proc, _, _ = pipeline
+
+    async def run_in_thread(fn, *a):
+        return fn(*a)
+    client = await aiohttp_client(build_app(proc, run_in_thread), headers={"X-UAE-LPR": "1"})
+    r = await client.post("/api/known/details", json={"key": "DXB A 12345", "name": "My car",
+                                                       "make_model": "Toyota  Land Cruiser",
+                                                       "colour": "White", "notes": "x" * 500})
+    assert r.status == 200
+    k = [x for x in await (await client.get("/api/known")).json() if x["key"] == "DXB A 12345"][0]
+    assert (k["make_model"], k["colour"], len(k["notes"]), k["trusted"]) == ("Toyota Land Cruiser", "white", 200, True)
+    assert (await client.post("/api/known/details", json={"key": "nope", "name": "x"})).status == 404
+    assert "white" in await (await client.get("/api/colours")).json()

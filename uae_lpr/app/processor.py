@@ -11,13 +11,17 @@ from typing import Callable
 
 import numpy as np
 
-from .emirate import FEATURE_VERSION, EmirateClassifier, RED_MARK_EMIRATES, plate_features, red_mark_emirate, red_marks
+from .emirate import (
+    FEATURE_VERSION, RED_MARK_EMIRATES, EmirateClassifier, plate_features, red_mark_emirate,
+    red_marks,
+)
 from .learning import EventVoter, FrameRead, Knowledge, KnownPlate, Vote, align
 from .recognizer import RawRead, Recognizer, encode_jpeg
 from .storage import Storage
 from .uae_plates import (
     EMIRATES, UNKNOWN, Candidate, Plate, emirates_for_code, normalize, parse_ocr,
 )
+from .vehicle import vehicle_colour
 
 log = logging.getLogger(__name__)
 TRUSTED_SOURCES = ("config", "user")
@@ -37,6 +41,7 @@ class EventState:
     read_id: int | None = None
     published_key: str | None = None
     vehicle_jpeg: bytes | None = None
+    vehicle_colour: str | None = None
 
 
 class Processor:
@@ -158,6 +163,7 @@ class Processor:
             crop = image[max(0, y1):max(0, y2), max(0, x1):max(0, x2)]
             if crop.size:
                 st.vehicle_jpeg = encode_jpeg(crop, 80, max_width=640)
+                st.vehicle_colour = vehicle_colour(crop)
         if not frames:
             return
         # One vehicle per Frigate event: keep the most confident plate in the box.
@@ -279,6 +285,12 @@ class Processor:
             or any(c.plate.compact == vote.plate.compact for c in f.candidates[:1]))]
         return same[0] if same else vote.best_frame
 
+    def _plate_details(self, result: dict) -> dict:
+        """Model, colour and notes you entered for this plate (registered plates only)."""
+        d = self.storage.known_details(result["key"])
+        return {"make_model": d.get("make_model") or "", "plate_colour": d.get("colour") or "",
+                "notes": d.get("notes") or ""}
+
     def _maybe_publish(self, st: EventState, final: bool) -> None:
         vote = st.voter.result()
         if vote is None:
@@ -300,6 +312,7 @@ class Processor:
             ocr_confidence=vote.best_frame.ocr_confidence, emirate=result["emirate"],
             code=result["code"], number=result["number"], confidence=result["confidence"],
             frames=len(st.voter.frames), match_via=result["match"], known_name=result["name"],
+            vehicle_colour=st.vehicle_colour,
         )
         if st.read_id is None:
             st.read_id = self.storage.insert_read(
@@ -314,7 +327,8 @@ class Processor:
                 fields["has_crop"] = 1
             self.storage.update_read(st.read_id, **fields)
         result.update(read_id=st.read_id, camera=st.camera, event_id=st.event_id,
-                      label=st.label, timestamp=st.started, final=final)
+                      label=st.label, timestamp=st.started, final=final,
+                      vehicle_colour=st.vehicle_colour, **self._plate_details(result))
         if final and self.s.auto_learn and vote.match and vote.match.via in ("exact", "alias") \
                 and result["emirate"] != UNKNOWN and crop_frame.features:
             self.classifier.add(crop_frame.features, result["emirate"])  # self-training
