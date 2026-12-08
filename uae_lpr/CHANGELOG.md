@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.10
+- Plate logos: Dubai's DUBAI wordmark (with the two dots under the U) and Fujairah's
+  calligraphy (Aref Ruqaa font, built into the page, works on every device).
+
 ## 0.3.9
 - Plate drawings redone to match the real designs: real proportions, and every part where it
   sits on the plate (Abu Dhabi's red logo, "AbuDhabi" script and U.A.E text; Umm Al Quwain's
