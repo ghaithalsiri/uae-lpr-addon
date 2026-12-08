@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.8
+- Plates are drawn in their emirate's design (Dubai, Abu Dhabi, Sharjah, Ajman, Umm Al
+  Quwain, Ras Al Khaimah, Fujairah). The Learning tab shows the long and short design of
+  each emirate.
+- Emirate recognition knows the plate designs: red writing or a red logo on the plate means
+  Ajman (letter code) or Abu Dhabi (number code), from the first car, with nothing learned
+  yet. Shown as `emirate via plate-design`. A red car or a colour cast does not count.
+
 ## 0.3.7
 - **✎ Rename** in the Plates tab. Renaming never changes whether a plate is trusted.
 - A name set in the UI is no longer overwritten by `known_plates` in the options on

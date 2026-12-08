@@ -7,7 +7,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "uae_lpr"))
 
 from app.config import DEFAULTS, Settings  # noqa: E402
-from app.emirate import EmirateClassifier, plate_features  # noqa: E402
+from app.emirate import EmirateClassifier, plate_features, red_mark, red_mark_emirate  # noqa: E402
 from app.learning import ConfusionModel, Knowledge, KnownPlate, align  # noqa: E402
 from app.processor import Processor  # noqa: E402
 from app.recognizer import RawRead  # noqa: E402
@@ -144,6 +144,7 @@ class StubRecognizer:
 
     def __init__(self):
         self.queue = []
+        self.crop = None
 
     def recognize(self, image, roi=None, roi_is_plate=False):
         item = self.queue.pop(0)
@@ -151,7 +152,7 @@ class StubRecognizer:
             return []
         text, conf = item[:2]
         region, rconf = item[2:] if len(item) > 2 else (None, 0.0)
-        crop = np.full((40, 160, 3), 240, np.uint8)
+        crop = self.crop if self.crop is not None else np.full((40, 160, 3), 240, np.uint8)
         return [RawRead(text, conf, [conf] * len(text), 0.9, crop, crop, region, rconf)]
 
 
@@ -492,3 +493,60 @@ async def test_rename_api(pipeline, aiohttp_client):
     names = {k["key"]: (k["name"], k["trusted"]) for k in await (await client.get("/api/known")).json()}
     assert names["DXB A 12345"] == ("Renamed", True)
     assert (await client.post("/api/known/rename", json={"key": "DXB Q 9", "name": "x"})).status == 404
+
+
+# ------------------------------------------------------- plate design (red marks)
+def _plate_crop(red=False, car=(60, 60, 60)):
+    """A padded plate crop: car body around a white plate with black digits and,
+    for Ajman / Abu Dhabi, red writing on the right."""
+    img = np.full((56, 224, 3), car, np.uint8)
+    img[8:48, 32:192] = (238, 240, 242)
+    for x in range(70, 150, 16):
+        img[16:40, x:x + 9] = (25, 25, 25)  # digits
+    if red:
+        img[18:36, 158:186] = (40, 40, 210)  # red "AJMAN" (BGR)
+    return img
+
+
+def test_red_mark_finds_red_writing_on_the_plate_only():
+    assert red_mark(_plate_crop()) < 0.01
+    assert red_mark(_plate_crop(red=True)) >= 0.01
+    # A red car around a plain plate is not a red mark.
+    assert red_mark(_plate_crop(car=(30, 30, 200))) < 0.01
+    # A warm colour cast (street light) on a plain plate is not either.
+    warm = np.clip(_plate_crop().astype(np.int16) * np.array([0.7, 0.9, 1.25]), 0, 255).astype(np.uint8)
+    assert red_mark(warm) < 0.01
+    # Grey (night, infrared) pictures have no colour.
+    grey = np.repeat(_plate_crop(red=True).mean(axis=2, keepdims=True), 3, axis=2).astype(np.uint8)
+    assert red_mark(grey) == 0.0
+
+
+def test_red_mark_emirate_follows_the_grammar():
+    letter = {"DXB", "AJM", "UAQ", "RAK", "FUJ"}
+    assert red_mark_emirate([0.05, 0.04], letter) == "AJM"
+    assert red_mark_emirate([0.05], {"AUH", "SHJ"}) == "AUH"
+    assert red_mark_emirate([0.05], letter | {"AUH"}) is None  # code not read: can't tell
+    assert red_mark_emirate([0.0, 0.0, 0.0, 0.05], letter) is None  # one stray frame
+    assert red_mark_emirate([None, 0.0], letter) is None
+
+
+def test_red_plate_design_sets_the_emirate(pipeline):
+    proc, rec, published = pipeline
+    proc.s.raw["default_emirate"] = "DXB"
+    rec.crop = _plate_crop(red=True)
+    rec.queue = [("B61473", 0.9)] * 3
+    for _ in range(3):
+        proc.add_image("ev-ajm", "gate", "car", IMG)
+    r = published[-1]
+    assert (r["key"], r["emirate_source"]) == ("AJM B 61473", "plate-design")
+    # Number code + red logo is Abu Dhabi.
+    rec.queue = [("164821", 0.9)] * 3
+    for _ in range(3):
+        proc.add_image("ev-auh", "gate", "car", IMG)
+    assert published[-1]["emirate"] == "AUH"
+    # A plain plate keeps the default emirate.
+    rec.crop = _plate_crop()
+    rec.queue = [("K31642", 0.9)] * 3
+    for _ in range(3):
+        proc.add_image("ev-dxb", "gate", "car", IMG)
+    assert published[-1]["key"] == "DXB K 31642"

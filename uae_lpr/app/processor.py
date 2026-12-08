@@ -11,7 +11,7 @@ from typing import Callable
 
 import numpy as np
 
-from .emirate import FEATURE_VERSION, EmirateClassifier, plate_features
+from .emirate import FEATURE_VERSION, EmirateClassifier, plate_features, red_mark, red_mark_emirate
 from .learning import EventVoter, FrameRead, Knowledge, KnownPlate, Vote, align
 from .recognizer import RawRead, Recognizer, encode_jpeg
 from .storage import Storage
@@ -88,10 +88,12 @@ class Processor:
             return None
         features = None
         crop = None
+        red = None
         if plate_bgr is not None and plate_bgr.size:
             features = plate_features(plate_bgr)
+            red = red_mark(plate_bgr)
             crop = encode_jpeg(plate_bgr, 92, max_width=400)
-        return FrameRead(text, conf, cands, source, crop, None, features, match)
+        return FrameRead(text, conf, cands, source, crop, None, features, match, red_mark=red)
 
     def analyse_image(self, image: np.ndarray, roi=None, roi_is_plate: bool = False) -> list[FrameRead]:
         if self.recognizer is None:
@@ -197,6 +199,15 @@ class Processor:
             emirate, emirate_conf = self.classifier.predict(
                 features, hints, (self.s.default_emirate or UNKNOWN))
             emirate_src = "visual+format" if self.classifier.visual_probs(features) else "format"
+            # Built-in design knowledge: red writing/logo means Ajman (letter code)
+            # or Abu Dhabi (number code). Beats the default emirate and a weak
+            # learned guess, not a confident one learned from your own camera.
+            red_em = red_mark_emirate([fr.red_mark for fr in (frames or [vote.best_frame])],
+                                      hints or set(EMIRATES))
+            if red_em and (emirate == UNKNOWN or emirate_conf < 0.8 or emirate == red_em):
+                agrees = emirate == red_em
+                emirate, emirate_src = red_em, "plate-design"
+                emirate_conf = max(0.75, emirate_conf) if agrees else 0.75
             # A custom UAE OCR model predicts the emirate directly: average its
             # votes over the frames and use it when it beats the visual kNN.
             model_votes: dict[str, float] = {}

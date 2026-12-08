@@ -31,12 +31,26 @@
   .imgs img { border-radius: 6px; max-height: 90px; min-width: 0; flex: 0 1 auto; object-fit: contain; background: var(--chip); }
   .imgs img.plate-img { max-width: 58%; }
   .imgs img.vehicle { max-width: 38%; opacity: .9; }
-  .plate { display: inline-flex; align-items: stretch; border: 2px solid #222; border-radius: 6px; background: #fff; color: #111; font-weight: 700; letter-spacing: 1px; overflow: hidden; font-family: "DIN Alternate", "Arial Narrow", Arial, sans-serif; }
-  .plate .em { font-size: 10px; font-weight: 600; padding: 4px 6px; background: #f1f1f1; display: flex; align-items: center; letter-spacing: 0; }
-  .plate .code { padding: 4px 8px; font-size: 20px; }
-  .plate .num { padding: 4px 10px 4px 2px; font-size: 20px; }
-  .plate.AUH .code { background: #c62828; color: #fff; }
-  .plate.SHJ .em { background: #ef6c00; color: #fff; }
+  /* Plates drawn after each emirate's real design (long and short formats). */
+  .plate { display: inline-flex; align-items: center; gap: 7px; border: 2px solid #222; border-radius: 6px; background: #fff; color: #111; padding: 2px 9px; height: 38px; vertical-align: middle; font-family: "Roboto Condensed", "Arial Narrow", "DIN Alternate", Arial, sans-serif; font-stretch: condensed; line-height: 1; white-space: nowrap; }
+  .plate .num { font-size: 26px; font-weight: 700; letter-spacing: 1px; }
+  .plate .code { font-size: 20px; font-weight: 700; }
+  .plate .stack { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; }
+  .plate .stack .code { font-size: 15px; }
+  .plate .tiny { font: 700 6px/1 Arial, sans-serif; letter-spacing: .3px; }
+  .plate .ar { font: 700 10px/1 "Noto Naskh Arabic", "Geeza Pro", Tahoma, sans-serif; }
+  .plate .word { font: 900 9px/1 "Arial Black", Arial, sans-serif; letter-spacing: .5px; }
+  .plate .red { color: #d32f2f; } .plate .blue { color: #1e88c8; }
+  .plate .ad-logo { width: 15px; height: 15px; border-radius: 4px; background: #d32f2f; }
+  .plate .uaq-logo { width: 13px; height: 13px; border-radius: 50%; background: #29a3dd; }
+  .plate .vert { writing-mode: vertical-rl; transform: rotate(180deg); font: 700 6px/1 Arial, sans-serif; }
+  .plate .flag { display: inline-block; width: 13px; height: 9px; background: linear-gradient(90deg, #d32f2f 30%, transparent 30%), linear-gradient(#00732f 33%, #fff 33% 66%, #000 66%); border: 1px solid #999; }
+  .plate.short { flex-direction: column; justify-content: center; gap: 1px; height: 52px; padding: 3px 10px; min-width: 92px; }
+  .plate.short .row { display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%; }
+  .plate.short .num { font-size: 24px; }
+  .plate.short .code { font-size: 15px; }
+  .plate.UNK .em { font: 600 10px/1 Arial, sans-serif; color: #777; }
+  @media (prefers-color-scheme: dark) { .plate { border-color: #000; box-shadow: 0 0 0 1px #555; } }
   .meta { color: var(--muted); font-size: 12px; display: flex; gap: 10px; flex-wrap: wrap; }
   .chip { background: var(--chip); padding: 2px 8px; border-radius: 99px; font-size: 12px; }
   .chip.ok { color: var(--accent); } .chip.bad { color: var(--danger); } .chip.warn { color: var(--warn); }
@@ -75,6 +89,9 @@
 <script>
 const $ = (s, el = document) => el.querySelector(s);
 let EMIRATES = {};
+// Made-up example plates for the design gallery.
+const SAMPLE = { DXB: ["K", "31642"], AUH: ["16", "4821"], SHJ: ["3", "25817"], AJM: ["B", "61473"],
+                 UAQ: ["D", "20958"], RAK: ["C", "47302"], FUJ: ["F", "13579"] };
 let tab = "review";
 
 const api = async (path, opts = {}) => {
@@ -89,9 +106,32 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<"
 const when = (ts) => new Date(ts * 1000).toLocaleString();
 const pct = (v) => v == null ? "–" : Math.round(v * 100) + "%";
 
-function plateHtml(em, code, num) {
-  const name = EMIRATES[em] || "?";
-  return `<span class="plate ${esc(em)}"><span class="em">${esc(name)}</span>${code ? `<span class="code">${esc(code)}</span>` : ""}<span class="num">${esc(num)}</span></span>`;
+// Each emirate's plate, drawn after its real long (one row) and short (two row) design.
+function plateHtml(em, code, num, short = false) {
+  const c = code ? `<span class="code">${esc(code)}</span>` : "";
+  const n = `<span class="num">${esc(num)}</span>`;
+  const st = (...parts) => `<span class="stack">${parts.join("")}</span>`;
+  const row = (...parts) => `<span class="row">${parts.join("")}</span>`;
+  const designs = {
+    DXB: [() => [st(`<span class="word">DUBAI</span>`, c), n],
+          () => [row(`<span class="word">DUBAI</span>`, c), n]],
+    AUH: [() => [c, st(`<span class="ad-logo"></span>`, `<span class="tiny red">ABU DHABI</span>`), n],
+          () => [row(c, `<span class="tiny">ABU DHABI</span>`, `<span class="ad-logo"></span>`), n]],
+    SHJ: [() => [`<span class="vert">UAE</span>`, c, st(`<span class="ar">الشارقة</span>`, `<span class="tiny">SHARJAH</span>`), n],
+          () => [row(`<span class="tiny">SHARJAH</span>`, c, `<span class="ar">الشارقة</span>`), n]],
+    AJM: [() => [c, n, st(`<span class="flag"></span>`, `<span class="word red">AJMAN</span>`)],
+          () => [row(c, n), row(`<span class="flag"></span>`, `<span class="word red">AJMAN</span>`)]],
+    UAQ: [() => [c, st(`<span class="uaq-logo"></span>`, `<span class="tiny blue">UMM ALQUWAIN</span>`), n],
+          () => [row(c, st(`<span class="uaq-logo"></span>`, `<span class="tiny blue">UMM ALQUWAIN</span>`)), n]],
+    RAK: [() => [c, st(`<span class="ar">رأس الخيمة</span>`, `<span class="tiny">RAS AL KHAIMAH</span>`), n],
+          () => [row(c, `<span class="tiny">RAS AL KHAIMAH</span>`), n]],
+    FUJ: [() => [c, st(`<span class="ar">الفجيرة</span>`, `<span class="tiny">FUJAIRAH U.A.E</span>`), n],
+          () => [row(st(`<span class="ar">الفجيرة</span>`, `<span class="tiny">FUJAIRAH</span>`), c), n]],
+  };
+  const d = designs[em];
+  const parts = d ? d[short ? 1 : 0]() : [`<span class="em">?</span>`, c, n];
+  const label = `${EMIRATES[em] || "Unknown emirate"} ${code || ""} ${num || ""}`.replace(/\s+/g, " ").trim();
+  return `<span class="plate ${esc(d ? em : "UNK")}${short ? " short" : ""}" title="${esc(label)}" role="img" aria-label="${esc(label)}">${parts.join("")}</span>`;
 }
 function emirateOptions(sel) {
   return `<option value="UNK">Unknown</option>` + Object.entries(EMIRATES).map(([k, v]) => `<option value="${k}" ${k === sel ? "selected" : ""}>${v}</option>`).join("");
@@ -242,11 +282,14 @@ async function renderLearning() {
       <div class="stat"><b>${s.aliases}</b><span>learned misread → plate fixes</span></div>
     </div>
     <p class="hint">OCR model: <code>${esc(s.ocr_model)}</code> · running on <code>${esc(s.inference_device)}</code></p>
-    <h2>Emirate recognition samples</h2>
-    <p class="hint">The emirate is learned from the look of plates you confirm. About 5 or more per emirate gives reliable results.</p>
-    <table><thead><tr><th>Emirate</th><th>Samples</th></tr></thead><tbody>
-      ${Object.entries(s.emirates).map(([k, n]) => `<tr><td>${n}</td><td>${(s.emirate_samples || {})[k] || 0}</td></tr>`).join("")}
-    </tbody></table>
+    <h2>Emirate recognition</h2>
+    <p class="hint">The OCR reads only the code and number, so the emirate comes from the plate's look.
+    Ajman's red writing and Abu Dhabi's red logo are recognised from the start. Every other emirate is learned
+    from the plates you confirm: about 5 confirmed reads per emirate gives reliable results.</p>
+    <div style="overflow-x:auto"><table><thead><tr><th>Emirate</th><th>Long plate</th><th>Short plate</th><th>Your samples</th></tr></thead><tbody>
+      ${Object.entries(s.emirates).map(([k, n]) => `<tr><td>${n}</td><td>${plateHtml(k, SAMPLE[k][0], SAMPLE[k][1])}</td>
+        <td>${plateHtml(k, SAMPLE[k][0], SAMPLE[k][1], true)}</td><td>${(s.emirate_samples || {})[k] || 0}</td></tr>`).join("")}
+    </tbody></table></div>
     <h2>Character confusions learned from your corrections</h2>
     <table><thead><tr><th>OCR read</th><th>Actually was</th><th>Times</th></tr></thead><tbody>
       ${s.top_confusions.map(c => `<tr><td><code>${esc(c.ocr)}</code></td><td><code>${esc(c.truth)}</code></td><td>${c.count}</td></tr>`).join("") || `<tr><td colspan=3 class="empty">None yet</td></tr>`}

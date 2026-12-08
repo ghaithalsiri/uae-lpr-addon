@@ -11,6 +11,8 @@ cameras and returns the emirate, the category code and the number (`Dubai A 1234
   models skip, and uses Frigate's own LPR text (0.16+) as extra evidence.
 * **Learns your cameras.** It remembers misreads and character confusions, matches against
   plates it has seen before, and learns each emirate's plate appearance.
+* **Knows each emirate's plate design.** Ajman's red writing and Abu Dhabi's red logo set the
+  emirate from the first car. The others are learned from plates you confirm.
 * **Safe for gates.** `known: true` is only set for plates you registered, and only when the
   plate was really read. It is never set on a near miss, and never when two of your plates
   share a number and the code wasn't read (`A 12345` / `B 12345` → "My car (A) or Car 2 (B)").
@@ -19,6 +21,30 @@ cameras and returns the emirate, the category code and the number (`Dubai A 1234
 * **Review UI** in the HA sidebar (Ingress): confirm, fix, reject or delete reads, manage
   plates, and watch accuracy improve.
 * **Optional training tool** for a UAE-specific OCR model that also predicts the emirate.
+
+## Supported plates
+
+All seven emirates, in the long (one row) and short (two row) formats. The OCR reads the code
+and number. The emirate comes from the code's shape (a number code is Abu Dhabi or Sharjah; a
+two-letter code is Dubai) and from the plate's look:
+
+| Emirate | Code | How the emirate is recognised |
+|---|---|---|
+| Dubai | 1–2 letters | Learned from confirmed reads; two-letter codes are always Dubai |
+| Abu Dhabi | number 1–50 | **Red logo**, recognised from the start |
+| Sharjah | number 1–4 | Learned from confirmed reads |
+| Ajman | letter | **Red "AJMAN" writing**, recognised from the start |
+| Umm Al Quwain | letter | Learned from confirmed reads (blue logo) |
+| Ras Al Khaimah | letter | Learned from confirmed reads |
+| Fujairah | letter | Learned from confirmed reads |
+
+The panel draws each read in its emirate's design:
+
+![Plate designs](docs/images/emirates.png)
+
+Your registered plates always keep the emirate you gave them. Night (infrared) pictures have no
+colour, so the red marks only help in daylight. Set `default_emirate` for plates with no other
+clue.
 
 ## Screenshots
 
@@ -35,12 +61,12 @@ spelling).
 
 ![Plates tab](docs/images/plates.png)
 
-**Learning.** Accuracy over time, emirate samples, learned character confusions, the
-inference device, and the training dataset download.
+**Learning.** Accuracy over time, the plate design and sample count of each emirate, learned
+character confusions, the inference device, and the training dataset download.
 
 ![Learning tab](docs/images/learning.png)
 
-<sub>Screenshots use synthetic test plates.</sub>
+<sub>Screenshots and plate drawings use made-up plate numbers.</sub>
 
 ## Install
 
@@ -125,7 +151,7 @@ uae_lpr/                 the add-on
   app/
     uae_plates.py        UAE plate grammar, OCR-to-candidates
     learning.py          confusion model, misread memory, known-plate matching, voting
-    emirate.py           visual emirate classifier (kNN on colour and layout)
+    emirate.py           emirate from the plate design (red marks) and a learned kNN on colour and layout
     recognizer.py        plate detector + OCR (fast-alpr), device selection, Abu Dhabi code box
     processor.py         per-event pipeline, trust rules, publishing, learning from reviews
     bridge.py            Frigate MQTT/HTTP in, HA MQTT discovery out, startup checks

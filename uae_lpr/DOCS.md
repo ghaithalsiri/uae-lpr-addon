@@ -13,7 +13,7 @@ Frigate (MQTT events) ──► frame from Frigate API ──► plate detector 
                                                          ▼
              UAE plate grammar ─► known/learned plate matching ─► multi-frame vote
                                                          │
-                         emirate: format rules + visual kNN (+ custom model)
+        emirate: format rules + plate design + visual kNN (+ custom model)
                                                          ▼
        Home Assistant entities / events (MQTT)  •  Frigate sub label  •  review UI
 ```
@@ -41,13 +41,25 @@ pictures without teaching anything. Each answer feeds four kinds of learning:
 | Misread memory | If the camera produces the same wrong text again, it is fixed straight away. |
 | Character confusions | Letters this camera often mixes up (e.g. `B`↔`8`) become cheaper to correct when matching. |
 | Learned plates | Every plate you verify is used to correct later reads of the same car. |
-| Emirate appearance | The colour and layout of each emirate's plates (Sharjah's orange band, Abu Dhabi's red box…) are learned from crops you verify. With self-training on, confident matches of registered plates add samples too. |
+| Emirate appearance | The colour and layout of each emirate's plates are learned from crops you verify. With self-training on, confident matches of registered plates add samples too. |
 
 The format rules decide when the emirate is certain: a two-letter code is always Dubai,
 and code 21 is always Abu Dhabi. In the ambiguous cases (a numeric code 1–4 could be Abu
 Dhabi or Sharjah; a single letter could be any of five emirates), the learned appearance
-decides. Until there are a few samples per emirate, the emirate is `UNK` unless you set
-`default_emirate`.
+decides:
+
+1. **Plate design (built in).** Ajman plates have red "AJMAN" writing and Abu Dhabi plates a red
+   logo; no other emirate's plate has red on it. So red on the plate means Ajman for a letter
+   code and Abu Dhabi for a number code, from the very first car. Only red on the plate itself
+   counts (a red car does not), the picture is white-balanced first (street lights do not
+   count), and most of the event's frames must agree. Shown as `emirate via plate-design`.
+2. **Learned appearance.** For the black-on-white designs (Dubai, Sharjah, Umm Al Quwain,
+   Ras Al Khaimah, Fujairah) the add-on learns from the plates you confirm. A confident
+   learned answer wins over the plate design.
+3. Otherwise the emirate is `UNK`, unless you set `default_emirate`.
+
+The Learning tab shows each emirate's long and short plate design next to its sample count.
+Night (infrared) pictures have no colour, so step 1 only helps in daylight.
 
 ### Training your own UAE OCR model (optional, strongest)
 
