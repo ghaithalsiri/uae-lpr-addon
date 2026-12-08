@@ -721,3 +721,42 @@ async def test_known_details_api(pipeline, aiohttp_client):
     assert (k["make_model"], k["colour"], len(k["notes"]), k["trusted"]) == ("Toyota Land Cruiser", "white", 200, True)
     assert (await client.post("/api/known/details", json={"key": "nope", "name": "x"})).status == 404
     assert "white" in await (await client.get("/api/colours")).json()
+
+
+async def test_fix_form_saves_car_details(pipeline, aiohttp_client):
+    from app.web import build_app
+    proc, rec, _ = pipeline
+    rec.queue = [("K31642", 0.9)] * 3
+    for _ in range(3):
+        proc.add_image("ev-k", "gate", "car", _car((30, 30, 200)), (0, 0, 200, 120))
+    proc.end_event("ev-k")
+    read_id = proc.storage.list_reads()[0]["id"]
+
+    async def run_in_thread(fn, *a):
+        return fn(*a)
+    client = await aiohttp_client(build_app(proc, run_in_thread), headers={"X-UAE-LPR": "1"})
+    r = await client.post(f"/api/reads/{read_id}/correct", json={
+        "emirate": "AJM", "code": "K", "number": "31642", "name": "Neighbour",
+        "make_model": "Kia Picanto", "colour": "Red", "notes": "parks outside"})
+    assert r.status == 200
+    row = proc.storage.list_reads(search="picanto")[0]
+    assert (row["number"], row["make_model"], row["plate_colour"], row["notes"], row["plate_name"]) == \
+        ("31642", "Kia Picanto", "red", "parks outside", "Neighbour")
+    # A fix without detail fields keeps the details.
+    await client.post(f"/api/reads/{read_id}/correct", json={"emirate": "AJM", "code": "K", "number": "31642"})
+    assert proc.storage.list_reads(search="picanto")[0]["make_model"] == "Kia Picanto"
+
+
+def test_older_reads_get_their_colour_measured(tmp_path):
+    from app.vehicle import vehicle_colour
+    st = Storage(tmp_path)
+    ok, white = cv2.imencode(".jpg", _car((238, 238, 240)))
+    grey = np.repeat(_car((30, 30, 200)).mean(axis=2, keepdims=True), 3, axis=2).astype(np.uint8)
+    ok, night = cv2.imencode(".jpg", grey)
+    day_id = st.insert_read(camera="gate", number="12345", vehicle_jpeg=white.tobytes())
+    night_id = st.insert_read(camera="gate", number="31642", vehicle_jpeg=night.tobytes())
+    st.insert_read(camera="gate", number="61473")  # no car picture
+    assert st.backfill_vehicle_colours(vehicle_colour) == 1
+    assert st.get_read(day_id)["vehicle_colour"] == "white"
+    assert st.get_read(night_id)["vehicle_colour"] == ""  # measured once, no colour at night
+    assert st.backfill_vehicle_colours(vehicle_colour) == 0

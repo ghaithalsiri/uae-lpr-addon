@@ -88,6 +88,14 @@ def build_app(processor: Processor, run_in_thread) -> web.Application:
         except Exception:  # noqa: BLE001
             return {}
 
+    def _save_details(key: str, b: dict) -> None:
+        """Car model, colour and notes for a plate, when the body has them."""
+        if not any(k in b for k in ("make_model", "colour", "notes")):
+            return
+        clip = lambda k, n: " ".join(str(b.get(k) or "").split())[:n]  # noqa: E731
+        p.storage.set_known_details(key, clip("make_model", 60), clip("colour", 30).lower(),
+                                    clip("notes", 200))
+
     @routes.post(r"/api/reads/{id:\d+}/confirm")
     async def confirm(req):
         b = await _body(req)
@@ -99,10 +107,12 @@ def build_app(processor: Processor, run_in_thread) -> web.Application:
     @routes.post(r"/api/reads/{id:\d+}/correct")
     async def correct(req):
         b = await _body(req)
-        row = p.correct(int(req.match_info["id"]), _plate_from_body(b),
+        plate = _plate_from_body(b)
+        row = p.correct(int(req.match_info["id"]), plate,
                         bool(b.get("remember")), b.get("name", ""))
         if row is None:
             raise web.HTTPNotFound()
+        _save_details(plate.key, b)
         return web.json_response({"ok": True, "status": row["status"]})
 
     @routes.post(r"/api/reads/{id:\d+}/reject")
@@ -146,9 +156,7 @@ def build_app(processor: Processor, run_in_thread) -> web.Application:
         name = str(b.get("name", "")).strip()[:60]
         if not p.rename_plate(key, name):
             raise web.HTTPNotFound(text="Plate not found")
-        clip = lambda k, n: " ".join(str(b.get(k, "")).split())[:n]  # noqa: E731
-        p.storage.set_known_details(key, clip("make_model", 60), clip("colour", 30).lower(),
-                                    clip("notes", 200))
+        _save_details(key, b)
         return web.json_response({"ok": True})
 
     @routes.get("/api/colours")

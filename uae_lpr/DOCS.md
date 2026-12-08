@@ -171,12 +171,17 @@ mqtt:
 
 ## Car details, colour and search
 
-* **Your details:** in **Plates**, tap **✎ Edit** on a plate to set its name, make and
-  model (e.g. `Toyota Land Cruiser`), colour and notes (driver, company...).
+* **Your details:** tap **✎ Fix** on any read in Review or History, or **✎ Edit** on a
+  plate in **Plates**, to set its name, make and model (e.g. `Toyota Land Cruiser`), colour
+  and notes (driver, company...). The details belong to the plate, so every read of it,
+  old and new, shows them. The make and model aren't recognised from the picture; you
+  enter them once per plate.
 * **Measured colour:** the colour of every car is measured from its picture: white,
   silver, grey, black, red, orange, yellow, gold, green, blue, purple or brown. It is
   approximate (white in shade can show as silver) and is not measured at night, as
   infrared pictures have no colour. A colour you entered for a plate always wins.
+  Reads saved before 0.3.16 get their colour measured from their car picture when the
+  add-on starts.
 * **Search:** the search box in Review and History finds the plate, the OCR text, the
   name, the model, the colour and your notes. The **colour** and **emirate** filters
   narrow it down, e.g. every red car, or every Abu Dhabi plate.

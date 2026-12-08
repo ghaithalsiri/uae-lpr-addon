@@ -77,6 +77,8 @@
   .edit { display: none; gap: 6px; flex-wrap: wrap; align-items: center; }
   .card.editing .edit { display: flex; } .card.editing .actions { display: none; }
   .edit .f-code { width: 60px; text-transform: uppercase; } .edit .f-num { width: 90px; } .edit .f-name { width: 130px; }
+  .edit .f-model { width: 170px; } .edit .f-col { width: 100px; } .edit .f-notes { flex: 1 1 160px; min-width: 120px; }
+  .edit .f-sub { width: 100%; font-size: 12px; color: var(--muted, #888); margin-top: 2px; }
   table { width: 100%; border-collapse: collapse; background: var(--card); border-radius: 12px; overflow: hidden; }
   th, td { padding: 9px 12px; border-bottom: 1px solid var(--line); text-align: left; }
   th { color: var(--muted); font-weight: 500; font-size: 12px; }
@@ -221,11 +223,19 @@ function readCard(r) {
       <select class="f-em">${emirateOptions(r.emirate)}</select>
       <input class="f-code" placeholder="Code" value="${esc(r.code)}">
       <input class="f-num" placeholder="Number" value="${esc(r.number)}" inputmode="numeric">
-      <label><input type="checkbox" class="f-remember"> trusted</label>
-      <input class="f-name" placeholder="Name (optional)">
+      <label title="Trusted plates publish known: true, for gates and alerts"><input type="checkbox" class="f-remember"> My car (trusted)</label>
+      <input class="f-name" placeholder="Name (optional)" value="${esc(r.plate_name || "")}">
+      <div class="f-sub">Car details (optional, kept for this plate)</div>
+      <input class="f-model" placeholder="Make and model" value="${esc(r.make_model || "")}">
+      <input class="f-col" list="colourlist" placeholder="${esc(r.vehicle_colour || "Colour")}" value="${esc(r.plate_colour || "")}">
+      <input class="f-notes" placeholder="Notes" value="${esc(r.notes || "")}">
       <button class="btn primary" data-a="save">Save</button>
       <button class="btn" data-a="cancel">Cancel</button>
     </div>`;
+  el.addEventListener("input", (e) => {
+    if (e.target.matches(".f-model, .f-col, .f-notes")) el.dataset.details = "1";
+    if (e.target.matches(".f-name")) el.dataset.named = "1";
+  });
   el.addEventListener("click", async (e) => {
     const a = e.target.dataset.a;
     if (!a) return;
@@ -247,7 +257,11 @@ function readCard(r) {
       if (a === "save") {
         await post(`api/reads/${r.id}/correct`, {
           emirate: $(".f-em", el).value, code: $(".f-code", el).value, number: $(".f-num", el).value,
-          remember: $(".f-remember", el).checked, name: $(".f-name", el).value,
+          remember: $(".f-remember", el).checked, name: el.dataset.named ? $(".f-name", el).value : "",
+          // Car details are sent only if you changed them, so a fix to another plate
+          // doesn't copy this plate's details onto it.
+          ...(el.dataset.details ? { make_model: $(".f-model", el).value, colour: $(".f-col", el).value,
+                                     notes: $(".f-notes", el).value } : {}),
         });
         toast("Saved. The recogniser learned this correction.");
       }
@@ -266,7 +280,8 @@ async function renderReads(status) {
       <select id="fem" title="Emirate"><option value="">Any emirate</option>${Object.entries(EMIRATES).map(([k, n]) => `<option value="${k}" ${k === window._fem ? "selected" : ""}>${n}</option>`).join("")}</select>
       ${status === "review" ? `<span class="hint">Confirm or fix each read. Every answer teaches the recogniser: character confusions, emirate looks and recurring plates.</span>` :
         `<select id="st"><option value="">All</option><option value="auto">Unreviewed</option><option value="confirmed">Confirmed</option><option value="corrected">Corrected</option><option value="rejected">Rejected</option></select>`}
-    </div><div class="grid" id="grid"></div>`;
+    </div><div class="grid" id="grid"></div>
+    <datalist id="colourlist">${COLOURS.map(c => `<option value="${c}">`).join("")}</datalist>`;
   const load = async () => {
     const st = status === "review" ? "review" : ($("#st")?.value || "");
     const q = $("#q").value; window._q = q;

@@ -153,13 +153,34 @@ class Storage:
             args += [s, s, t, t, t, t, t, t]
         sql = ("SELECT r.id,r.ts,r.camera,r.event_id,r.raw_text,r.ocr_confidence,r.emirate,r.code,"
                "r.number,r.confidence,r.frames,r.match_via,r.known_name,r.status,r.has_crop,"
-               "r.has_vehicle,r.vehicle_colour,k.make_model,k.colour AS plate_colour,k.notes "
+               "r.has_vehicle,r.vehicle_colour,k.make_model,k.colour AS plate_colour,k.notes,k.name AS plate_name "
                "FROM reads r LEFT JOIN known_plates k "
                "ON k.code=r.code AND k.number=r.number AND k.emirate=r.emirate")
         if where:
             sql += " WHERE " + " AND ".join(where)
         sql += " ORDER BY r.ts DESC LIMIT ? OFFSET ?"
         return self._query(sql, (*args, limit, offset))
+
+    def backfill_vehicle_colours(self, measure, limit: int = 5000) -> int:
+        """Measure the car colour of reads saved before colours were measured.
+
+        ``measure`` takes a BGR picture and returns a colour name or None. Reads
+        with no usable colour (night pictures) get '' so they aren't measured again."""
+        import cv2
+        import numpy as np
+
+        rows = self._query("SELECT id FROM reads WHERE has_vehicle=1 AND vehicle_colour IS NULL "
+                           "ORDER BY ts DESC LIMIT ?", (limit,))
+        done = 0
+        for r in rows:
+            path = self.crop_path(r["id"], "vehicle")
+            img = None
+            if path.exists():
+                img = cv2.imdecode(np.frombuffer(path.read_bytes(), np.uint8), cv2.IMREAD_COLOR)
+            colour = measure(img) if img is not None else None
+            self.update_read(r["id"], vehicle_colour=colour or "")
+            done += bool(colour)
+        return done
 
     def verified_reads(self) -> list[dict]:
         return self._query(

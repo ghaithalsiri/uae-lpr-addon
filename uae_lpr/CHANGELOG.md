@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.17
+- **Car details from Review and History:** the **✎ Fix** form now has make and model,
+  colour and notes fields, so you can fill them in straight from a read. They're kept for
+  the plate and shown on all its reads.
+- **Older reads get a colour:** at start, reads saved before 0.3.16 have their car colour
+  measured from the saved car picture, so the colour filter finds them too.
+- The Fix form's checkbox is now labelled **My car (trusted)**, and the name field shows
+  the plate's current name.
+
 ## 0.3.16
 - **Car details** for your plates: in the Plates tab, **✎ Edit** sets the name, make and
   model, colour and notes.

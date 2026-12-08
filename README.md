@@ -57,7 +57,8 @@ clue.
 
 ![Review tab](docs/images/review.png)
 
-**Fixing a read.** Set the emirate, code and number, and optionally make it a trusted plate.
+**Fixing a read.** Set the emirate, code and number, make it one of your cars (trusted), and
+add the car's make and model, colour and notes.
 
 ![Fixing a read](docs/images/review_fix.png)
 
