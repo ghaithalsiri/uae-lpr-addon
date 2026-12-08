@@ -61,8 +61,18 @@ clue.
 
 ![Fixing a read](docs/images/review_fix.png)
 
+**Live.** Watch a camera live, with the last plate read on it underneath.
+
+![Live tab](docs/images/live.png)
+
+**Search.** Find reads by plate, name, car model, colour or notes, and filter by the measured
+car colour and the emirate (Review and History).
+
+![Searching History](docs/images/search.png)
+
 **Plates.** Trusted plates (yours, used for gates) and learned plates (used only to correct
-spelling).
+spelling). **✎ Edit** a plate to set its name, make and model, colour and notes; they show on
+every read of that plate and are sent to Home Assistant.
 
 ![Plates tab](docs/images/plates.png)
 
