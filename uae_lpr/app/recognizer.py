@@ -11,6 +11,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from .emirate import red_marks
+
 log = logging.getLogger(__name__)
 
 
@@ -179,7 +181,49 @@ class Recognizer:
             if code:
                 text = f"{code[0]} {text}"  # explicit split for the plate grammar
                 confs = code[1] + confs
+        if text.isdigit() and 4 <= len(text) <= 7:
+            split = self._split_abu_dhabi_code(crop, text)
+            if split:
+                text = f"{split[0]} {split[1]}"
         return text, float(np.mean(confs)), confs, res.region, float(res.region_confidence or 0.0)
+
+    def _split_abu_dhabi_code(self, crop: np.ndarray, text: str) -> tuple[str, str] | None:
+        """On a long Abu Dhabi plate the code (1-50) sits left of the red logo and
+        the number right of it, and the OCR reads them as one ("50369"). Read the
+        part right of the logo on its own; if it is the end of the text, the rest
+        is the code. Only on plates with the red logo, so other plates (where a
+        number is never split) are not touched."""
+        h, w = crop.shape[:2]
+        if w < 2.5 * h:
+            return None  # two-row plate: the code is on its own row
+        _, shape, span = red_marks(crop, box=True)
+        if shape != "logo" or span is None or span[1] > 0.5:
+            return None
+        bw = 255 - self._binarize(crop)  # ink = white
+        n, _, stats, _ = cv2.connectedComponentsWithStats(bw, 8)
+        start = int(span[1] * w)
+        tall = [stats[i] for i in range(1, n)
+                if stats[i, cv2.CC_STAT_LEFT] > start and 0.45 * h < stats[i, cv2.CC_STAT_HEIGHT] < 0.95 * h]
+        if not tall:
+            return None
+        x1 = max(start, min(int(c[cv2.CC_STAT_LEFT]) for c in tall) - int(0.03 * w))
+        # Paint the code and logo over with the plate's background: the OCR reads
+        # best a whole plate, not a narrow strip.
+        masked = crop.copy()
+        px = masked.reshape(-1, 3)
+        lum = px.mean(axis=1)
+        masked[:, : x1] = np.median(px[lum >= np.percentile(lum, 60)], axis=0)
+        res = self.alpr.ocr.predict(masked)
+        if res is None or not res.text.isdigit():
+            return None
+        confs = res.confidence if isinstance(res.confidence, list) else [float(res.confidence)]
+        number = res.text
+        code = text[: len(text) - len(number)]
+        if not text.endswith(number) or not code or min(float(c) for c in confs[: len(number)]) < 0.8:
+            return None
+        if code.startswith("0") or not 1 <= int(code) <= 50 or number.startswith("0"):
+            return None
+        return code, number
 
     @staticmethod
     def _binarize(img: np.ndarray) -> np.ndarray:

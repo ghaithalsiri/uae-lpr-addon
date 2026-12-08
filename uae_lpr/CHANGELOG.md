@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.14
+- Long Abu Dhabi plates: the code and number are no longer read as one number
+  ("50369" is now `Abu Dhabi 50 369`). The number right of the red logo is read on its
+  own and the rest is the code. Only on plates with the red logo, so other plates are
+  never split.
+
 ## 0.3.13
 - Abu Dhabi plates are recognised even when the OCR misses the code (common on the short
   plate): the red logo is told apart from Ajman's red word by its shape.

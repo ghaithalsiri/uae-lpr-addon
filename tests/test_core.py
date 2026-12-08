@@ -589,3 +589,12 @@ def test_samples_of_one_emirate_do_not_decide():
     assert clf.visual_probs(plate_features(_plate_crop(logo=True))) == {}
     clf.add(plate_features(_plate_crop(red=True)), "AJM")
     assert clf.visual_probs(plate_features(_plate_crop()))
+
+
+def test_recovered_code_split_beats_one_long_number():
+    # The recogniser found the code left of Abu Dhabi's logo: "50 369", not 50369.
+    top = parse_ocr("50 369", 0.95)[0].plate
+    assert (top.code, top.number) == ("50", "369")
+    # Without the explicit split, five digits stay one number.
+    top = parse_ocr("50369", 0.95)[0].plate
+    assert (top.code, top.number) == ("", "50369")

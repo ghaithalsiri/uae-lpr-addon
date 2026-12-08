@@ -212,7 +212,7 @@ def parse_ocr(raw_text: str, confidence: float = 1.0) -> list[Candidate]:
             return
         if len(code) == 2:
             prior *= 0.9  # two-letter codes exist (Dubai) but are less common
-        score = confidence * prior * penalty * NUMBER_LENGTH_PRIOR[len(number)]
+        score = min(1.0, confidence * prior * penalty * NUMBER_LENGTH_PRIOR[len(number)])
         plate = Plate(code, number)
         subs = sum(1 for a, b in zip(s, code + number) if a != b)
         cur = found.get(plate.compact)
@@ -244,10 +244,11 @@ def parse_ocr(raw_text: str, confidence: float = 1.0) -> list[Candidate]:
             dg = _letters_to_digits(tail)
             if dg:
                 add("", dg[0], dg[1], 0.95 if digits_only else 0.45, "no-code")
-    # The recogniser marks a code it recovered separately as "CODE NUMBER".
+    # The recogniser marks a code it recovered separately as "CODE NUMBER". It
+    # saw where the code ends, so this split beats reading it all as one number.
     m = re.fullmatch(r"\s*([A-Z]{1,2}|[1-9]\d?)\s+(\d{1,5})\s*", (raw_text or "").upper())
     if m:
-        add(m.group(1), m.group(2), 1.0, 1.0, "recovered-code")
+        add(m.group(1), m.group(2), 1.0, 1.15 / NUMBER_LENGTH_PRIOR[len(m.group(2))], "recovered-code")
     # Number first, letter code last (some two-row plates are read bottom-up).
     m = re.fullmatch(r"(\d{1,5})([A-Z]{1,2})", s)
     if m:

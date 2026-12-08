@@ -68,7 +68,7 @@ RED_WORD_MIN_ASPECT = 2.6   # Ajman word: ~3.8-4.0
 RED_SHAPE_EMIRATE = {"logo": "AUH", "word": "AJM"}
 
 
-def red_marks(crop_bgr: np.ndarray) -> tuple[float, str | None]:
+def red_marks(crop_bgr: np.ndarray, box: bool = False):
     """Red marks on the plate: (share of the plate covered by red, shape).
 
     The shape is "logo" (a compact blob: Abu Dhabi), "word" (a wide word:
@@ -76,10 +76,16 @@ def red_marks(crop_bgr: np.ndarray) -> tuple[float, str | None]:
     of the largest white region), so a red car around the plate is not a mark.
     The crop is white-balanced on its brightest pixels first, so a colour cast
     from street lights is not one either. Night (infrared) pictures have no
-    colour and give (0, None).
+    colour and give (0, None). With ``box``, a third value is the x-range of
+    the largest red shape as fractions of the crop width (or None).
     """
+    share, shape, span = _red_marks(crop_bgr)
+    return (share, shape, span) if box else (share, shape)
+
+
+def _red_marks(crop_bgr: np.ndarray) -> tuple[float, str | None, tuple[float, float] | None]:
     if crop_bgr is None or crop_bgr.size == 0 or crop_bgr.ndim != 3:
-        return 0.0, None
+        return 0.0, None, None
     img = crop_bgr
     h, w = img.shape[:2]
     if w > 240:
@@ -93,10 +99,10 @@ def red_marks(crop_bgr: np.ndarray) -> tuple[float, str | None]:
     white = ((sat < 70) & (val > 110)).astype(np.uint8)
     n, labels, stats, _ = cv2.connectedComponentsWithStats(white, 8)
     if n < 2:
-        return 0.0, None
+        return 0.0, None, None
     i = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
     if stats[i, cv2.CC_STAT_AREA] < 0.12 * white.size:
-        return 0.0, None  # no clear white plate in view
+        return 0.0, None, None  # no clear white plate in view
     contours, _ = cv2.findContours((labels == i).astype(np.uint8), cv2.RETR_EXTERNAL,
                                    cv2.CHAIN_APPROX_SIMPLE)
     hull = np.zeros_like(white)
@@ -104,23 +110,24 @@ def red_marks(crop_bgr: np.ndarray) -> tuple[float, str | None]:
     hull = cv2.erode(hull, np.ones((3, 3), np.uint8))
     area = float(hull.sum())
     if area <= 0:
-        return 0.0, None
+        return 0.0, None, None
     red = ((sat > 110) & (val > 60) & (hull > 0) & ((hue <= 8) | (hue >= 165))).astype(np.uint8)
     share = float(red.sum()) / area
     if share < RED_MARK_MIN:
-        return share, None
+        return share, None, None
     k = max(2, img.shape[0] // 12)  # join the letters of a word
     joined = cv2.morphologyEx(red, cv2.MORPH_CLOSE, np.ones((k, k), np.uint8))
     n, _, stats, _ = cv2.connectedComponentsWithStats(joined, 8)
     j = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
     aspect = stats[j, cv2.CC_STAT_WIDTH] / max(1, stats[j, cv2.CC_STAT_HEIGHT])
     shape = "logo" if aspect <= RED_LOGO_MAX_ASPECT else "word" if aspect >= RED_WORD_MIN_ASPECT else None
-    return share, shape
+    x, width = stats[j, cv2.CC_STAT_LEFT], stats[j, cv2.CC_STAT_WIDTH]
+    return share, shape, (x / img.shape[1], (x + width) / img.shape[1])
 
 
 def red_mark(crop_bgr: np.ndarray) -> float:
     """Share of the plate's area covered by saturated red marks."""
-    return red_marks(crop_bgr)[0]
+    return _red_marks(crop_bgr)[0]
 
 
 def red_mark_emirate(marks: list[float | None], allowed: set[str],
