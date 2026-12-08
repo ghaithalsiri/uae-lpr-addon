@@ -59,7 +59,13 @@ def main() -> None:
         settings.ocr_model, settings.detector_model, float(settings.detector_threshold),
         str(settings.custom_model_dir) if settings.custom_model else None,
         device=settings.inference_device, cache_dir=str(settings.data_dir / "openvino_cache"))
-    processor = Processor(settings, storage, knowledge, classifier, recognizer)
+    vehicle_model = None
+    if settings.vehicle_model:
+        from .appearance import VehicleModel
+        vehicle_model = VehicleModel()
+        if vehicle_model.available:
+            log.info("Body type and car appearance: on (CPU, once per car)")
+    processor = Processor(settings, storage, knowledge, classifier, recognizer, vehicle_model)
     bridge = Bridge(settings, processor, resolve_mqtt(settings))
     bridge.start()
 

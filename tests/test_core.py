@@ -1,3 +1,4 @@
+import os
 import sys
 from pathlib import Path
 
@@ -760,3 +761,130 @@ def test_older_reads_get_their_colour_measured(tmp_path):
     assert st.get_read(day_id)["vehicle_colour"] == "white"
     assert st.get_read(night_id)["vehicle_colour"] == ""  # measured once, no colour at night
     assert st.backfill_vehicle_colours(vehicle_colour) == 0
+
+
+class FakeVehicleModel:
+    """Stands in for MobileNetV2: the fingerprint follows the car's main colour."""
+    available = True
+    ms = 1.0
+
+    def analyse(self, crop):
+        rng = np.random.default_rng(int(crop.sum()) % 1000)
+        f = np.zeros(1280, np.float32)
+        b, g, r = crop[40:100, 30:170].reshape(-1, 3).mean(axis=0)
+        f[0 if r > 150 and g > 150 else 1 if r > 150 else 2] = 10.0
+        return ("SUV" if r > 150 and g > 150 else "car"), 0.8, f + rng.normal(0, 0.1, 1280).astype(np.float32)
+
+
+def _with_vehicle_model(proc):
+    proc.vehicle_model = FakeVehicleModel()
+    return proc
+
+
+def test_body_type_groups_imagenet_classes():
+    from app.appearance import BODY_CLASSES, body_type
+    logits = np.full(1000, -5.0, np.float32)
+    logits[609] = 5.0  # jeep
+    assert body_type(logits)[0] == "SUV"
+    logits[609], logits[717] = -5.0, 5.0
+    assert body_type(logits)[0] == "pickup"
+    assert body_type(np.zeros(1000, np.float32)) == (None, 0.0)  # not a vehicle picture
+    assert sum(len(v) for v in BODY_CLASSES.values()) == len({i for v in BODY_CLASSES.values() for i in v})
+
+
+def test_vehicle_model_is_optional(tmp_path):
+    from app.appearance import VehicleModel
+    m = VehicleModel(tmp_path / "missing.onnx")
+    assert not m.available and m.analyse(_car((238, 238, 240))) == (None, 0.0, None)
+
+
+def test_appearance_tells_your_two_cars_with_one_number_apart(pipeline):
+    proc, rec, published = pipeline
+    _with_vehicle_model(proc)
+    proc.knowledge.add_known(KnownPlate(Plate("B", "12345", "DXB"), "Car 2", "user"))
+    vm = FakeVehicleModel()
+    for i in range(3):  # pictures of each car from earlier confirmed reads
+        proc.gallery.add("DXB A 12345", vm.analyse(_car((238, 238, 240 - i)))[2])
+        proc.gallery.add("DXB B 12345", vm.analyse(_car((30, 30, 200 + i)))[2])
+    rec.queue = [("12345", 0.95)] * 3
+    for _ in range(3):
+        proc.add_image("ev-red", "gate", "car", _car((30, 30, 200)), (0, 0, 200, 120))
+    proc.end_event("ev-red")
+    r = published[-1]
+    assert (r["name"], r["code"], r["match"], r["known"]) == ("Car 2", "B", "appearance", True)
+    assert r["body_type"] == "car" and r["looks_like"] == "Car 2"
+
+    # A car that looks like neither: still not guessed.
+    proc.gallery = type(proc.gallery)()
+    rec.queue = [("12345", 0.95)] * 3
+    for _ in range(3):
+        proc.add_image("ev-x", "gate", "car", _car((30, 30, 200)), (0, 0, 200, 120))
+    proc.end_event("ev-x")
+    r = published[-1]
+    assert not r["known"] and r["name"] == "My car (A) or Car 2 (B)"
+
+
+def test_your_cars_look_is_learned_from_exact_reads(pipeline):
+    proc, rec, _ = pipeline
+    _with_vehicle_model(proc)
+    for i in range(2):
+        rec.queue = [("A12345", 0.95)]
+        proc.add_image(f"ev{i}", "gate", "car", _car((238, 238, 240)), (0, 0, 200, 120))
+        proc.end_event(f"ev{i}")
+    assert proc.gallery.samples("DXB A 12345") == 2
+    # ...and kept across restarts.
+    proc2 = Processor(proc.s, proc.storage, proc.knowledge, proc.classifier, rec)
+    assert proc2.gallery.samples("DXB A 12345") == 2
+    assert proc.learning_summary()["cars_learned"] == 1
+
+
+def test_arrival_departure_and_visits(pipeline):
+    proc, rec, published = pipeline
+    st = proc.storage
+    rec.queue = [("A12345", 0.95)]
+    proc.add_image("ev1", "gate", "car", IMG)
+    started = proc.events["ev1"].started
+    assert published[-1]["first_visit"] and published[-1]["visits_before"] == 0
+    proc.end_event("ev1", ended=started + 600)
+    read = st.list_reads()[0]
+    assert read["departed"] == started + 600
+
+    # A parked car whose event went quiet: no departure until Frigate ends it.
+    rec.queue = [("A12345", 0.95)]
+    proc.add_image("ev2", "gate", "car", IMG)
+    assert not published[-1]["first_visit"] and published[-1]["visits_before"] == 1
+    assert published[-1]["last_visit"] == started
+    proc.end_event("ev2", swept=True)
+    assert st.list_reads()[0]["departed"] is None
+    proc.end_event("ev2", ended=started + 7200)  # Frigate's end comes later
+    assert st.list_reads()[0]["departed"] == started + 7200
+
+    k = [x for x in st.list_known() if x["key"] == "DXB A 12345"][0]
+    assert k["visits"] == 2 and k["last_seen"] == st.list_reads()[0]["ts"]
+
+
+def test_body_type_filter_and_search(pipeline):
+    proc, rec, _ = pipeline
+    _with_vehicle_model(proc)
+    rec.queue = [("A12345", 0.95)]
+    proc.add_image("ev-w", "gate", "car", _car((238, 238, 240)), (0, 0, 200, 120))
+    proc.end_event("ev-w")
+    rec.queue = [("K31642", 0.95)] * 3
+    for _ in range(3):
+        proc.add_image("ev-k", "gate", "car", _car((30, 30, 200)), (0, 0, 200, 120))
+    proc.end_event("ev-k")
+    nums = lambda **kw: [r["number"] for r in proc.storage.list_reads(**kw)]  # noqa: E731
+    assert nums(body="SUV") == ["12345"]
+    assert nums(body="car") == ["31642"]
+    assert nums(search="suv") == ["12345"]
+
+
+VEHICLE_ONNX = Path(os.environ.get("UAE_LPR_VEHICLE_MODEL", "/opt/uae_lpr/models/vehicle.onnx"))
+
+
+@pytest.mark.skipif(not VEHICLE_ONNX.exists(), reason="vehicle model not downloaded")
+def test_real_vehicle_model_runs():
+    from app.appearance import VehicleModel
+    m = VehicleModel(VEHICLE_ONNX)
+    body, conf, f = m.analyse(_car((238, 238, 240)))
+    assert f.shape == (1280,) and m.ms < 1000

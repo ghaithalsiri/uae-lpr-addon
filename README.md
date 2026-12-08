@@ -15,7 +15,8 @@ cameras and returns the emirate, the category code and the number (`Dubai A 1234
   emirate from the first car. The others are learned from plates you confirm.
 * **Safe for gates.** `known: true` is only set for plates you registered, and only when the
   plate was really read. It is never set on a near miss, and never when two of your plates
-  share a number and the code wasn't read (`A 12345` / `B 12345` → "My car (A) or Car 2 (B)").
+  share a number and the code wasn't read (`A 12345` / `B 12345` → "My car (A) or Car 2 (B)"),
+  unless the car clearly looks like one of them.
 * **Home Assistant entities** (`sensor`, `image`, `event`) through MQTT discovery, and the
   result is written back to Frigate (sub label and recognised plate).
 * **Review UI** in the HA sidebar (Ingress): confirm, fix, reject or delete reads, manage
@@ -23,6 +24,11 @@ cameras and returns the emirate, the category code and the number (`Dubai A 1234
 * **Car details and search.** Add the make, model, colour and notes to your plates. Every
   read's car colour is measured, and you can search and filter by plate, name, model,
   colour, notes and emirate.
+* **Arrival, departure and visits.** When each car arrived and left, how long it stayed,
+  and how often each plate comes, with `first_visit` for "new car" alerts.
+* **Body type and your cars' look.** A small model, run once per car on the CPU, gives the
+  body type (car, SUV, pickup, van...) and learns what your cars look like, so two of your
+  cars with the same number can be told apart when the code isn't read.
 * **Optional training tool** for a UAE-specific OCR model that also predicts the emirate.
 
 ## Supported plates
@@ -84,7 +90,9 @@ character confusions, the inference device, and the training dataset download.
 
 <sub>Screenshots and plate drawings use made-up plate numbers. The logos are simplified drawings,
 not the official emblems. The Fujairah and Ras Al Khaimah calligraphy uses the [Aref Ruqaa](https://github.com/alif-type/aref-ruqaa)
-font (SIL Open Font License 1.1, see `uae_lpr/app/static/fonts/ArefRuqaa-OFL.txt`).</sub>
+font (SIL Open Font License 1.1, see `uae_lpr/app/static/fonts/ArefRuqaa-OFL.txt`). Body type and
+appearance use MobileNetV2 from the [ONNX Model Zoo](https://github.com/onnx/models) (Apache-2.0),
+downloaded when the add-on is built.</sub>
 
 ## Install
 
@@ -143,7 +151,8 @@ later starts skip the failed attempts.
 | `match=alias` | A misread you corrected before was seen again: `known: true` |
 | `match=number` | The exact number was read without the code, and only one registered plate has it: `known: true` |
 | `match=fuzzy` | A near miss of a registered plate: `seen_before: true`, never `known` |
-| `name: "My car (A) or Car 2 (B)"` | Two registered plates share the number and the code wasn't read: never `known` |
+| `match=appearance` | Two of your plates share the number, the code wasn't read, and the car clearly looks like one of them: `known: true` |
+| `name: "My car (A) or Car 2 (B)"` | Two registered plates share the number, the code wasn't read, and the look didn't decide: never `known` |
 | `ended: no plate found` | Frigate saw a vehicle but no plate could be read |
 
 See [`uae_lpr/DOCS.md`](uae_lpr/DOCS.md) for all options, entities, camera tips and the
@@ -169,6 +178,7 @@ uae_lpr/                 the add-on
   app/
     uae_plates.py        UAE plate grammar, OCR-to-candidates
     learning.py          confusion model, misread memory, known-plate matching, voting
+    appearance.py        body type and car appearance (MobileNetV2, once per car)
     emirate.py           emirate from the plate design (red marks) and a learned kNN on colour and layout
     recognizer.py        plate detector + OCR (fast-alpr), device selection, Abu Dhabi code box
     processor.py         per-event pipeline, trust rules, publishing, learning from reviews

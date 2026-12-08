@@ -31,6 +31,7 @@ DEFAULTS: dict = {
     "detector_threshold": 0.35,
     "inference_device": "auto",
     "custom_model": False,
+    "vehicle_model": True,
     "known_plates": [],
     "keep_days": 30,
     "mqtt_host": "",

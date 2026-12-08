@@ -230,7 +230,7 @@ class Bridge:
                 score = float(after.get("recognized_license_plate_score") or 0.8)
                 self.p.add_frigate_text(event_id, camera, label, text, score)
         if kind == "end":
-            self._enqueue(("end", event_id))
+            self._enqueue(("end", event_id, after.get("end_time")))
             self._written.pop(event_id, None)
             return
         # Parked cars: a few frames are enough.
@@ -277,7 +277,7 @@ class Bridge:
             job = self.jobs.get()
             try:
                 if job[0] == "end":
-                    self.p.end_event(job[1])
+                    self.p.end_event(job[1], ended=job[2] if len(job) > 2 else None)
                     continue
                 _, event_id, camera, label, roi, roi_is_plate = job
                 if not self.p.wants_frame(event_id):

@@ -16,6 +16,7 @@ import cv2
 import numpy as np
 from aiohttp import ClientError, ClientSession, ClientTimeout, web
 
+from .appearance import BODY_TYPES
 from .bridge import camera_names
 from .learning import EventVoter
 from .processor import Processor
@@ -70,7 +71,7 @@ def build_app(processor: Processor, run_in_thread) -> web.Application:
             status=q.get("status") or None, camera=q.get("camera") or None,
             search=q.get("q") or None, limit=min(int(q.get("limit", 60)), 500),
             offset=int(q.get("offset", 0)), colour=q.get("colour") or None,
-            emirate=q.get("emirate") or None)
+            emirate=q.get("emirate") or None, body=q.get("body") or None)
         for r in rows:
             r["display"] = Plate(r["code"] or "", r["number"] or "", r["emirate"] or UNKNOWN).display
         return web.json_response(rows)
@@ -162,6 +163,10 @@ def build_app(processor: Processor, run_in_thread) -> web.Application:
     @routes.get("/api/colours")
     async def colours(_):
         return web.json_response(COLOURS)
+
+    @routes.get("/api/body_types")
+    async def body_types(_):
+        return web.json_response(BODY_TYPES if p.vehicle_model is not None else [])
 
     @routes.delete(r"/api/reads/{id:\d+}")
     async def del_read(req):

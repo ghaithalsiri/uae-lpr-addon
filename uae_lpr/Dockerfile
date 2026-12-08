@@ -33,10 +33,23 @@ RUN pip install -r requirements.txt \
 RUN python -c "from fast_alpr import ALPR; \
 [ALPR(ocr_model=m, ocr_device='cpu') for m in ('cct-s-v2-global-model', 'cct-xs-v2-global-model')]"
 
+# Vehicle model for body type and car appearance: MobileNetV2 from the ONNX Model Zoo
+# (Apache-2.0), with its pooled features added as a second output. Optional: if the
+# download fails the add-on still works, without body type and appearance.
+COPY tools/prepare_vehicle_model.py /tmp/
+RUN mkdir -p models && ( \
+        python -c "import urllib.request as u; u.urlretrieve('https://media.githubusercontent.com/media/onnx/models/main/validated/vision/classification/mobilenet/model/mobilenetv2-12.onnx', '/tmp/mnv2.onnx')" \
+        && echo "c0c3f76d93fa3fd6580652a45618618a220fced18babf65774ed169de0432ad5  /tmp/mnv2.onnx" | sha256sum -c - \
+        && pip install onnx==1.23.2 \
+        && python /tmp/prepare_vehicle_model.py /tmp/mnv2.onnx models/vehicle.onnx \
+        && pip uninstall -y onnx \
+    ) || echo "WARNING: vehicle model not installed; body type and appearance disabled"; \
+    rm -f /tmp/mnv2.onnx /tmp/prepare_vehicle_model.py
+
 COPY app ./app
 
 EXPOSE 8099
 CMD ["python", "-m", "app.main"]
 
-ENV UAE_LPR_VERSION=0.3.17
-LABEL io.hass.type="addon" io.hass.version="0.3.17"
+ENV UAE_LPR_VERSION=0.4.0
+LABEL io.hass.type="addon" io.hass.version="0.4.0"

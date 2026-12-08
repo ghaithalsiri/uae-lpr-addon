@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.4.0
+- **Arrival and departure:** each read keeps when the car arrived and left (the start and
+  end of its Frigate event), shown in Review and History with how long it stayed.
+- **Visits:** the Plates tab shows how often each plate was seen and when it was last
+  seen. Home Assistant gets `arrived`, `visits_before`, `last_visit` and `first_visit`.
+- **Body type:** car, SUV, pickup, van, bus, truck or motorcycle, from a small model
+  (MobileNetV2) run once per car on the CPU (about 10–20 ms). New filter and `body_type`
+  attribute.
+- **Your cars by their look:** the add-on learns what each of your cars looks like. When
+  two of your plates share a number and only the number is read, it picks the car it
+  clearly looks like (`match: appearance`). Home Assistant also gets `looks_like`.
+- New option `vehicle_model` (on by default) to turn body type and appearance off.
+
 ## 0.3.17
 - **Car details from Review and History:** the **✎ Fix** form now has make and model,
   colour and notes fields, so you can fill them in straight from a read. They're kept for

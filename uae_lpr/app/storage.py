@@ -35,6 +35,7 @@ CREATE TABLE IF NOT EXISTS reads (
 );
 CREATE INDEX IF NOT EXISTS reads_ts ON reads(ts);
 CREATE INDEX IF NOT EXISTS reads_event ON reads(event_id);
+CREATE INDEX IF NOT EXISTS reads_number ON reads(number);
 CREATE TABLE IF NOT EXISTS known_plates (
     key TEXT PRIMARY KEY,
     emirate TEXT, code TEXT, number TEXT,
@@ -68,7 +69,8 @@ class Storage:
 
     # Columns added after the first release, created on older databases.
     ADDED_COLUMNS = {
-        "reads": {"vehicle_colour": "TEXT"},
+        "reads": {"vehicle_colour": "TEXT", "body_type": "TEXT", "appearance": "BLOB",
+                  "departed": "REAL"},
         "known_plates": {"make_model": "TEXT", "colour": "TEXT", "notes": "TEXT"},
     }
 
@@ -124,7 +126,8 @@ class Storage:
 
     def list_reads(self, status: str | None = None, camera: str | None = None,
                    search: str | None = None, limit: int = 50, offset: int = 0,
-                   colour: str | None = None, emirate: str | None = None) -> list[dict]:
+                   colour: str | None = None, emirate: str | None = None,
+                   body: str | None = None) -> list[dict]:
         """Reads, newest first, with the registered plate's details (model,
         colour, notes) when the plate is one of yours. ``search`` matches the
         plate, the OCR text, the name, the car's colour and your details."""
@@ -140,6 +143,9 @@ class Storage:
         if emirate:
             where.append("r.emirate=?")
             args.append(emirate)
+        if body:
+            where.append("r.body_type=?")
+            args.append(body)
         if colour:
             # The colour you entered for a plate wins over the measured one.
             where.append("LOWER(COALESCE(NULLIF(k.colour,''), r.vehicle_colour, '')) LIKE ?")
@@ -147,19 +153,41 @@ class Storage:
         if search:
             where.append("(r.code||r.number LIKE ? OR r.raw_text LIKE ? OR r.known_name LIKE ? "
                          "OR r.vehicle_colour LIKE ? OR k.make_model LIKE ? OR k.colour LIKE ? "
-                         "OR k.notes LIKE ? OR k.name LIKE ?)")
+                         "OR k.notes LIKE ? OR k.name LIKE ? OR r.body_type LIKE ?)")
             s = f"%{search.upper().replace(' ', '')}%"
             t = f"%{search.strip()}%"
-            args += [s, s, t, t, t, t, t, t]
+            args += [s, s, t, t, t, t, t, t, t]
         sql = ("SELECT r.id,r.ts,r.camera,r.event_id,r.raw_text,r.ocr_confidence,r.emirate,r.code,"
                "r.number,r.confidence,r.frames,r.match_via,r.known_name,r.status,r.has_crop,"
-               "r.has_vehicle,r.vehicle_colour,k.make_model,k.colour AS plate_colour,k.notes,k.name AS plate_name "
+               "r.has_vehicle,r.vehicle_colour,r.body_type,r.departed,k.make_model,k.colour AS plate_colour,k.notes,k.name AS plate_name "
                "FROM reads r LEFT JOIN known_plates k "
                "ON k.code=r.code AND k.number=r.number AND k.emirate=r.emirate")
         if where:
             sql += " WHERE " + " AND ".join(where)
         sql += " ORDER BY r.ts DESC LIMIT ? OFFSET ?"
         return self._query(sql, (*args, limit, offset))
+
+    def set_departed(self, event_id: str, ts: float) -> None:
+        """When the car left: the end of its Frigate event."""
+        self._exec("UPDATE reads SET departed=? WHERE event_id=? AND departed IS NULL", (ts, event_id))
+
+    def visits(self, plate: Plate, before: float | None = None) -> dict:
+        """How often this plate was seen (reads not rejected) and when it was last seen."""
+        sql = ("SELECT COUNT(*) AS n, MAX(ts) AS last, MIN(ts) AS first FROM reads "
+               "WHERE emirate=? AND code=? AND number=? AND status!='rejected'")
+        args: list = [plate.emirate, plate.code, plate.number]
+        if before is not None:
+            sql += " AND ts<?"
+            args.append(before)
+        r = self._query(sql, tuple(args))[0]
+        return {"visits": r["n"] or 0, "last": r["last"], "first": r["first"]}
+
+    def appearance_samples(self) -> list[dict]:
+        """Car fingerprints of reads you verified or that matched one of your plates exactly."""
+        return self._query(
+            "SELECT emirate, code, number, appearance FROM reads WHERE appearance IS NOT NULL "
+            "AND (status IN ('confirmed','corrected') OR (status='auto' AND match_via IN ('exact','alias'))) "
+            "ORDER BY ts")
 
     def backfill_vehicle_colours(self, measure, limit: int = 5000) -> int:
         """Measure the car colour of reads saved before colours were measured.
@@ -249,7 +277,13 @@ class Storage:
         self._exec("DELETE FROM known_plates WHERE key=?", (key,))
 
     def list_known(self) -> list[dict]:
-        return self._query("SELECT * FROM known_plates ORDER BY name, key")
+        """Your plates, with how often and when each was last seen."""
+        return self._query(
+            "SELECT k.*, (SELECT COUNT(*) FROM reads r WHERE r.emirate=k.emirate AND r.code=k.code "
+            "AND r.number=k.number AND r.status!='rejected') AS visits, "
+            "(SELECT MAX(ts) FROM reads r WHERE r.emirate=k.emirate AND r.code=k.code "
+            "AND r.number=k.number AND r.status!='rejected') AS last_seen "
+            "FROM known_plates k ORDER BY k.name, k.key")
 
     # ----------------------------------------------------------- learning
     def save_alias(self, raw: str, plate: Plate) -> None:

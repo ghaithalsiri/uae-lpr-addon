@@ -105,6 +105,14 @@ When only the number is read and more than one registered plate has that number,
 
 A read that includes the code is matched normally.
 
+**Telling them apart by their look** (`vehicle_model: true`): once each of the cars has at
+least two pictures the add-on has learned (from reads you confirmed, or reads of the full
+plate), a number-only read picks the car that it clearly looks like. The result then has
+`match: appearance` and `known: true`: the same proof as a `number` match (the exact number
+was read), plus the car looking like that one and clearly not like your other car. If the
+car looks like neither, or both, the add-on still doesn't guess. A wrong pick can only swap
+your two cars' names, never trust a stranger's car.
+
 ## Options
 
 | Option | Default | Notes |
@@ -119,6 +127,7 @@ A read that includes the code is matched normally.
 | `default_emirate` | – | e.g. `DXB` if most cars you see are from Dubai |
 | `inference_device` | `auto` | `auto`, `intel_gpu`, `openvino_cpu` or `cpu`; falls back automatically |
 | `ocr_model` | `cct-s-v2-global-model` | `cct-xs-…` is roughly 3× faster (Raspberry Pi) and less accurate |
+| `vehicle_model` | `true` | Body type and car appearance: a small model runs once per car on the CPU (about 10–20 ms). Turn off on very slow machines |
 | `known_plates` | – | `- plate: "DXB A 12345"` / `name: "My car"`. You can also add, rename and remove plates in the **Plates** tab; a name changed there wins over the one here |
 | `mqtt_*` | auto | Leave empty to use the Mosquitto add-on |
 
@@ -188,6 +197,37 @@ mqtt:
 * **Home Assistant:** each result also carries `vehicle_colour` (measured), and for your
   plates `make_model`, `plate_colour` and `notes`, for use in automations and
   notifications.
+
+## Arrival, departure and visits
+
+Each read keeps when the car **arrived** (the start of its Frigate event) and when it
+**left** (the end of the event). History shows them as `⏵ 10:42 → 11:30 (48 min)`. A car
+that is still parked has no departure yet: Frigate ends its event when it drives away.
+
+The **Seen** column in **Plates** shows how many times each plate was read and when it was
+last seen. Home Assistant gets, with each read:
+
+* `arrived`: the arrival time (Unix time).
+* `visits_before` and `last_visit`: earlier reads of this plate and the last one's time.
+* `first_visit`: `true` the first time a plate is seen, for "new car at the gate" alerts.
+
+## Body type and appearance
+
+With `vehicle_model: true` (the default) a small image model (MobileNetV2) runs **once per
+car**, on the CPU, on the car picture. It doesn't run on every frame and doesn't use the
+GPU or the Coral, so Frigate isn't slowed down. It gives:
+
+* **Body type:** car, SUV, pickup, van, bus, truck or motorcycle. It is approximate: the
+  model knows few car shapes, so some SUVs show as `car`. Filter by it in Review and History;
+  Home Assistant gets `body_type`.
+* **Your cars' look:** it learns what each of your cars looks like from your confirmed and
+  exact reads (two pictures are enough to start, up to 30 are kept). It is used to tell two
+  of your cars with the same number apart (see *Two cars with the same number*), and Home
+  Assistant gets `looks_like`: which of your cars this one looks like, for information
+  only (`known` never depends on it alone).
+
+The **Learning** tab shows whether it's on, how long it takes per car, and how many of your
+cars it has learned.
 
 ## Live view
 

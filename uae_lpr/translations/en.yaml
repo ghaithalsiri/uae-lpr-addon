@@ -50,6 +50,9 @@ configuration:
   custom_model:
     name: Use custom UAE OCR model
     description: Load a fine-tuned .onnx + .yaml from /share/uae_lpr/models/ (see the Learning tab).
+  vehicle_model:
+    name: Body type and car appearance
+    description: Run a small model once per car (about 10 ms on the CPU) to detect the body type and recognise your cars by their look.
   known_plates:
     name: Known plates
     description: 'Trusted plates, e.g. plate: "DXB A 12345", name: "My car". You can also add them in the web UI.'

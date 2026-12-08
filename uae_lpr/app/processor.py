@@ -11,6 +11,7 @@ from typing import Callable
 
 import numpy as np
 
+from .appearance import AppearanceGallery, VehicleModel, from_blob, to_blob
 from .emirate import (
     FEATURE_VERSION, RED_MARK_EMIRATES, EmirateClassifier, plate_features, red_mark_emirate,
     red_marks,
@@ -42,11 +43,15 @@ class EventState:
     published_key: str | None = None
     vehicle_jpeg: bytes | None = None
     vehicle_colour: str | None = None
+    body_type: str | None = None
+    body_confidence: float = 0.0
+    appearance: np.ndarray | None = None
 
 
 class Processor:
     def __init__(self, settings, storage: Storage, knowledge: Knowledge,
-                 classifier: EmirateClassifier, recognizer: Recognizer | None) -> None:
+                 classifier: EmirateClassifier, recognizer: Recognizer | None,
+                 vehicle_model: VehicleModel | None = None) -> None:
         self.s = settings
         self.storage = storage
         self.knowledge = knowledge
@@ -55,6 +60,12 @@ class Processor:
         self.events: dict[str, EventState] = {}
         self._lock = threading.RLock()
         self.publishers: list[Callable[[dict, bytes | None], None]] = []
+        # Body type and appearance: one small model run per car (optional).
+        self.vehicle_model = vehicle_model if vehicle_model and vehicle_model.available else None
+        self.gallery = AppearanceGallery()
+        for r in storage.appearance_samples():
+            self.gallery.add(Plate(r["code"] or "", r["number"] or "", r["emirate"] or UNKNOWN).key,
+                             from_blob(r["appearance"]))
 
     # ================================================================ frames
     def frame_from_raw(self, raw: RawRead) -> FrameRead | None:
@@ -164,6 +175,10 @@ class Processor:
             if crop.size:
                 st.vehicle_jpeg = encode_jpeg(crop, 80, max_width=640)
                 st.vehicle_colour = vehicle_colour(crop)
+                if self.vehicle_model is not None:
+                    st.body_type, st.body_confidence, st.appearance = self.vehicle_model.analyse(crop)
+                    log.debug("event %s body=%s (%.2f), vehicle model %.0f ms", event_id,
+                              st.body_type, st.body_confidence, self.vehicle_model.ms)
         if not frames:
             return
         # One vehicle per Frigate event: keep the most confident plate in the box.
@@ -171,10 +186,14 @@ class Processor:
         st.voter.add(best)
         self._maybe_publish(st, final=False)
 
-    def end_event(self, event_id: str) -> None:
+    def end_event(self, event_id: str, ended: float | None = None, swept: bool = False) -> None:
+        """The car left (Frigate ended the event at ``ended``), or the event went quiet
+        (``swept``: a parked car may still be there, so no departure time is set)."""
         with self._lock:
             st = self.events.pop(event_id, None)
         if st is None:
+            if ended:  # Frigate's end after the event was swept: the car has left now
+                self.storage.set_departed(event_id, float(ended))
             return
         if st.voter.result() is None:
             log.info("%s [%s] ended: no plate found in %d frame(s)%s", st.camera, event_id,
@@ -182,6 +201,8 @@ class Processor:
                      " (no frames analysed: check that Frigate is reachable)")
             return
         self._maybe_publish(st, final=True)
+        if st.read_id is not None and not swept:
+            self.storage.set_departed(event_id, float(ended or time.time()))
 
     def sweep(self, max_age: float = 180.0) -> None:
         """Finalise events Frigate never ended (restarts, dropped messages)."""
@@ -189,11 +210,11 @@ class Processor:
         with self._lock:
             stale = [e for e, st in self.events.items() if now - st.last_update > max_age]
         for event_id in stale:
-            self.end_event(event_id)
+            self.end_event(event_id, swept=True)
 
     # ============================================================ deciding
     def resolve(self, vote: Vote, features: list[float] | None = None,
-                frames: list[FrameRead] | None = None) -> dict:
+                frames: list[FrameRead] | None = None, appearance: np.ndarray | None = None) -> dict:
         plate = vote.plate
         known = vote.match.known if vote.match else None
         emirate, emirate_conf, emirate_src = plate.emirate, 1.0, "learned"
@@ -257,6 +278,26 @@ class Processor:
         if known is None and not plate.code:
             possible = self.knowledge.plates_with_number(plate.number)
             possible = possible if len(possible) > 1 else []
+            # Your cars that share this number can be told apart by their look.
+            pick, _ = self.gallery.pick([kp.plate.key for kp in possible], appearance)
+            if pick:
+                known = next(kp for kp in possible if kp.plate.key == pick)
+                plate, possible, via = known.plate, [], "appearance"
+                if known.plate.emirate == UNKNOWN:
+                    plate = known.plate.with_emirate(emirate)
+                # Same proof as a "number" match (exact number, code not read), plus the
+                # car looking like this one and clearly not like your other car.
+                trusted = known.source in TRUSTED_SOURCES and any(
+                    normalize(fr.raw_text) == known.plate.number for fr in frames or [vote.best_frame])
+                emirate_conf, emirate_src = 1.0, "known-plate"
+        looks_like, looks_score = None, 0.0
+        if appearance is not None:
+            mine = [k for k, kp in self.knowledge.known.items()
+                    if kp.source in TRUSTED_SOURCES and self.gallery.samples(k)]
+            key, looks_score = self.gallery.looks_like(mine, appearance)
+            if key:
+                kp = self.knowledge.known[key]
+                looks_like = kp.name or kp.plate.display
         return {
             **plate.to_dict(),
             "possible": [{"plate": kp.plate.display, "name": kp.name} for kp in possible],
@@ -270,6 +311,9 @@ class Processor:
             "match_distance": round(vote.match.distance, 2) if vote.match else None,
             "known": trusted,
             "seen_before": known is not None or bool(possible),
+            # Information only, never used for `known`: which of your cars this looks like.
+            "looks_like": looks_like,
+            "looks_like_score": looks_score,
             # Show the code with each name ("My car (A) or Car 2 (B)") so a mix-up in
             # the registered names is visible.
             "name": known.name if known else " or ".join(
@@ -291,12 +335,18 @@ class Processor:
         return {"make_model": d.get("make_model") or "", "plate_colour": d.get("colour") or "",
                 "notes": d.get("notes") or ""}
 
+    def _visits(self, result: dict, now: float) -> dict:
+        """Earlier visits of this plate: for "first time seen" automations."""
+        v = self.storage.visits(Plate(result["code"], result["number"], result["emirate"]), before=now)
+        return {"arrived": now, "visits_before": v["visits"], "last_visit": v["last"],
+                "first_visit": v["visits"] == 0}
+
     def _maybe_publish(self, st: EventState, final: bool) -> None:
         vote = st.voter.result()
         if vote is None:
             return
         crop_frame = self._best_crop_frame(st, vote)
-        result = self.resolve(vote, crop_frame.features, st.voter.frames)
+        result = self.resolve(vote, crop_frame.features, st.voter.frames, st.appearance)
         confident = vote.score >= float(self.s.min_confidence) or vote.match is not None
         # Early publish keeps gate automations fast: a known plate on the first
         # frame, or three frames that agree.
@@ -312,12 +362,12 @@ class Processor:
             ocr_confidence=vote.best_frame.ocr_confidence, emirate=result["emirate"],
             code=result["code"], number=result["number"], confidence=result["confidence"],
             frames=len(st.voter.frames), match_via=result["match"], known_name=result["name"],
-            vehicle_colour=st.vehicle_colour,
+            vehicle_colour=st.vehicle_colour, body_type=st.body_type,
         )
         if st.read_id is None:
             st.read_id = self.storage.insert_read(
                 ts=st.started, features=crop_frame.features, crop_jpeg=crop_frame.crop_jpeg,
-                vehicle_jpeg=st.vehicle_jpeg, **fields)
+                vehicle_jpeg=st.vehicle_jpeg, appearance=to_blob(st.appearance), **fields)
         else:
             if crop_frame.crop_jpeg:  # keep the stored crop in step with the winning read
                 self.storage.crop_path(st.read_id, "plate").write_bytes(crop_frame.crop_jpeg)
@@ -328,10 +378,13 @@ class Processor:
             self.storage.update_read(st.read_id, **fields)
         result.update(read_id=st.read_id, camera=st.camera, event_id=st.event_id,
                       label=st.label, timestamp=st.started, final=final,
-                      vehicle_colour=st.vehicle_colour, **self._plate_details(result))
+                      vehicle_colour=st.vehicle_colour, body_type=st.body_type,
+                      **self._plate_details(result), **self._visits(result, st.started))
         if final and self.s.auto_learn and vote.match and vote.match.via in ("exact", "alias") \
                 and result["emirate"] != UNKNOWN and crop_frame.features:
             self.classifier.add(crop_frame.features, result["emirate"])  # self-training
+        if final and self.s.auto_learn and result["known"] and result["match"] in ("exact", "alias"):
+            self.gallery.add(result["key"], st.appearance)  # your car's look, learned
         should_publish = confident and (
             result["known"] or result["seen_before"] or self.s.publish_unknown_plates)
         if should_publish and st.published_key != result["key"]:
@@ -366,6 +419,7 @@ class Processor:
             self.classifier.add(json.loads(read["features"]), plate.emirate)
         self.storage.update_read(read["id"], status=status, emirate=plate.emirate,
                                  code=plate.code, number=plate.number)
+        self.gallery.add(plate.key, from_blob(read.get("appearance")))
         # Every verified plate becomes a spelling reference ("seen before");
         # it is only *trusted* (known=true) if you register it explicitly.
         source = "user" if remember else "learned"
@@ -431,5 +485,8 @@ class Processor:
             "emirates": EMIRATES,
             "ocr_model": getattr(self.recognizer, "model_name", None),
             "inference_device": getattr(self.recognizer, "device", None),
+            "vehicle_model": self.vehicle_model is not None,
+            "vehicle_model_ms": round(self.vehicle_model.ms, 1) if self.vehicle_model else None,
+            "cars_learned": sum(1 for k in self.knowledge.known if self.gallery.samples(k) >= 2),
             **self.storage.stats(),
         }

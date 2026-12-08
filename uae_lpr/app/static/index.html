@@ -121,7 +121,7 @@
 <script>
 const $ = (s, el = document) => el.querySelector(s);
 let EMIRATES = {};
-let COLOURS = [];
+let COLOURS = [], BODY = [];
 // Made-up example plates for the design gallery.
 const SAMPLE = { DXB: ["K", "31642"], AUH: ["16", "4821"], SHJ: ["3", "25817"], AJM: ["B", "61473"],
                  UAQ: ["D", "20958"], RAK: ["C", "47302"], FUJ: ["F", "13579"] };
@@ -138,6 +138,18 @@ const toast = (msg) => { const t = $("#toast"); t.textContent = msg; t.classList
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const when = (ts) => new Date(ts * 1000).toLocaleString();
 const pct = (v) => v == null ? "–" : Math.round(v * 100) + "%";
+const clock = (ts) => new Date(ts * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+function span(sec) {
+  const m = Math.round(sec / 60);
+  return m < 1 ? "under a minute" : m < 60 ? `${m} min` : m < 1440 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${Math.floor(m / 1440)} d ${Math.floor(m % 1440 / 60)} h`;
+}
+function ago(ts) { return ts ? `${span(Date.now() / 1000 - ts)} ago` : "never"; }
+// Arrival and departure: the start and end of the car's Frigate event.
+function visitText(r) {
+  if (!r.departed) return `<span title="arrived">⏵ ${when(r.ts)}</span>`;
+  const sameDay = new Date(r.ts * 1000).toDateString() === new Date(r.departed * 1000).toDateString();
+  return `<span title="arrived → left (how long it stayed)">⏵ ${when(r.ts)} → ${sameDay ? clock(r.departed) : when(r.departed)} (${span(r.departed - r.ts)})</span>`;
+}
 
 // Each emirate's plate, drawn after its real long (one row) and short (two row)
 // design. Every part is [x%, y%, html]: its centre point on the plate.
@@ -186,7 +198,7 @@ function statusChip(s) {
 // Car model and colour: what you entered for the plate, else the measured colour.
 function carLine(r) {
   const colour = r.plate_colour || r.vehicle_colour;
-  const parts = [r.make_model, colour].filter(Boolean);
+  const parts = [r.make_model, colour, r.body_type].filter(Boolean);
   if (!parts.length && !r.notes) return "";
   return `<div class="meta car">${colour ? `<span class="swatch" style="background:${swatch(colour)}"></span>` : ""}
     <span>${esc(parts.join(" · "))}</span>${r.notes ? `<span title="your notes">📝 ${esc(r.notes)}</span>` : ""}
@@ -207,7 +219,7 @@ function readCard(r) {
     <div>${plateHtml(r.emirate, r.code, r.number)} ${r.known_name ? `<b>· ${esc(r.known_name)}</b>` : ""}</div>
     ${carLine(r)}
     <div class="meta">
-      <span>${esc(r.camera || "upload")}</span><span>${when(r.ts)}</span>
+      <span>${esc(r.camera || "upload")}</span>${visitText(r)}
       <span title="vote confidence">conf ${pct(r.confidence)}</span>
       <span title="raw OCR text">OCR “${esc(r.raw_text)}”</span>
       ${r.match_via ? `<span class="chip ok">${esc(r.match_via)} match</span>` : ""}
@@ -277,6 +289,7 @@ async function renderReads(status) {
     <div class="toolbar">
       <input id="q" placeholder="Search plate, name, model, colour, notes" value="${esc(window._q || "")}" style="min-width:240px">
       <select id="fcol" title="Car colour"><option value="">Any colour</option>${COLOURS.map(c => `<option ${c === window._fcol ? "selected" : ""}>${c}</option>`).join("")}</select>
+      ${BODY.length ? `<select id="fbody" title="Body type"><option value="">Any type</option>${BODY.map(b => `<option ${b === window._fbody ? "selected" : ""}>${b}</option>`).join("")}</select>` : ""}
       <select id="fem" title="Emirate"><option value="">Any emirate</option>${Object.entries(EMIRATES).map(([k, n]) => `<option value="${k}" ${k === window._fem ? "selected" : ""}>${n}</option>`).join("")}</select>
       ${status === "review" ? `<span class="hint">Confirm or fix each read. Every answer teaches the recogniser: character confusions, emirate looks and recurring plates.</span>` :
         `<select id="st"><option value="">All</option><option value="auto">Unreviewed</option><option value="confirmed">Confirmed</option><option value="corrected">Corrected</option><option value="rejected">Rejected</option></select>`}
@@ -285,8 +298,8 @@ async function renderReads(status) {
   const load = async () => {
     const st = status === "review" ? "review" : ($("#st")?.value || "");
     const q = $("#q").value; window._q = q;
-    window._fcol = $("#fcol").value; window._fem = $("#fem").value;
-    const rows = await api(`api/reads?status=${st}&q=${encodeURIComponent(q)}&colour=${encodeURIComponent(window._fcol)}&emirate=${window._fem}&limit=120`);
+    window._fcol = $("#fcol").value; window._fem = $("#fem").value; window._fbody = $("#fbody")?.value || "";
+    const rows = await api(`api/reads?status=${st}&q=${encodeURIComponent(q)}&colour=${encodeURIComponent(window._fcol)}&emirate=${window._fem}&body=${encodeURIComponent(window._fbody)}&limit=120`);
     const g = $("#grid"); g.innerHTML = "";
     if (!rows.length) g.innerHTML = `<div class="empty">${status === "review" ? "Nothing to review. 🎉" : "No reads yet."}</div>`;
     rows.forEach(r => g.appendChild(readCard(r)));
@@ -295,6 +308,7 @@ async function renderReads(status) {
   $("#st")?.addEventListener("change", load);
   $("#fcol").addEventListener("change", load);
   $("#fem").addEventListener("change", load);
+  $("#fbody")?.addEventListener("change", load);
   await load();
 }
 
@@ -311,14 +325,15 @@ async function renderKnown() {
       <input id="kname" placeholder="Name, e.g. My car">
       <button class="btn primary" id="kadd">Add trusted plate</button>
     </div>
-    <div style="overflow-x:auto"><table><thead><tr><th>Plate</th><th>Name</th><th>Car</th><th>Notes</th><th>Type</th><th></th></tr></thead><tbody>
+    <div style="overflow-x:auto"><table><thead><tr><th>Plate</th><th>Name</th><th>Car</th><th>Notes</th><th>Seen</th><th>Type</th><th></th></tr></thead><tbody>
     ${rows.map((r, i) => `<tr data-i="${i}"><td>${plateHtml(r.emirate, r.code, r.number)}</td>
       <td>${esc(r.name)}</td>
       <td>${r.colour ? `<span class="swatch" style="background:${swatch(r.colour)}"></span> ` : ""}${esc([r.make_model, r.colour].filter(Boolean).join(" · "))}</td>
       <td class="hint">${esc(r.notes || "")}</td>
+      <td class="hint" style="white-space:nowrap" title="reads of this plate">${r.visits || 0}× · ${ago(r.last_seen)}</td>
       <td><span class="chip ${r.trusted ? "ok" : ""}">${r.trusted ? "trusted" : "learned"}</span></td>
       <td style="white-space:nowrap"><button class="btn" data-edit="${i}">✎ Edit</button>
-          <button class="btn danger" data-key="${esc(r.key)}">Remove</button></td></tr>`).join("") || `<tr><td colspan=6 class="empty">No plates yet</td></tr>`}
+          <button class="btn danger" data-key="${esc(r.key)}">Remove</button></td></tr>`).join("") || `<tr><td colspan=7 class="empty">No plates yet</td></tr>`}
     </tbody></table></div>
     <datalist id="colourlist">${COLOURS.map(c => `<option value="${c}">`).join("")}</datalist>`;
   $("#kadd").onclick = async () => {
@@ -329,7 +344,7 @@ async function renderKnown() {
   };
   v.querySelectorAll("button[data-edit]").forEach(b => b.onclick = () => {
     const r = rows[+b.dataset.edit], tr = b.closest("tr");
-    tr.innerHTML = `<td>${plateHtml(r.emirate, r.code, r.number)}</td><td colspan=5><div class="kedit">
+    tr.innerHTML = `<td>${plateHtml(r.emirate, r.code, r.number)}</td><td colspan=6><div class="kedit">
       <input class="kn" placeholder="Name" value="${esc(r.name || "")}">
       <input class="km" placeholder="Make and model, e.g. Toyota Land Cruiser" value="${esc(r.make_model || "")}">
       <input class="kc" placeholder="Colour" list="colourlist" value="${esc(r.colour || "")}">
@@ -363,7 +378,8 @@ async function renderLearning() {
       <div class="stat"><b>${s.trusted_plates} / ${s.learned_plates}</b><span>trusted / learned plates</span></div>
       <div class="stat"><b>${s.aliases}</b><span>learned misread → plate fixes</span></div>
     </div>
-    <p class="hint">OCR model: <code>${esc(s.ocr_model)}</code> · running on <code>${esc(s.inference_device)}</code></p>
+    <p class="hint">OCR model: <code>${esc(s.ocr_model)}</code> · running on <code>${esc(s.inference_device)}</code>
+      · body type and appearance: ${s.vehicle_model ? `on (CPU${s.vehicle_model_ms ? `, ${s.vehicle_model_ms} ms per car` : ""}), ${s.cars_learned} of your cars learned by look` : "off"}</p>
     <h2>Emirate recognition</h2>
     <p class="hint">The OCR reads only the code and number, so the emirate comes from the plate's look.
     Ajman's red writing and Abu Dhabi's red logo are recognised from the start. Every other emirate is learned
@@ -464,7 +480,8 @@ async function render() {
   } catch (e) { $("#view").innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
 }
 $("#tabs").addEventListener("click", (e) => { if (e.target.dataset.tab) { tab = e.target.dataset.tab; render(); } });
-Promise.all([api("api/emirates"), api("api/colours")]).then(([e, c]) => { EMIRATES = e; COLOURS = c; render(); });
+Promise.all([api("api/emirates"), api("api/colours"), api("api/body_types").catch(() => [])])
+  .then(([e, c, b]) => { EMIRATES = e; COLOURS = c; BODY = b; render(); });
 </script>
 </body>
 </html>
