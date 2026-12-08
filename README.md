@@ -39,8 +39,8 @@ two-letter code is Dubai) and from the plate's look:
 | Fujairah | letter | Learned from confirmed reads |
 
 The panel draws each read in its emirate's design, with its logo: Dubai's DUBAI wordmark, Abu Dhabi's
-red logo, Sharjah's name, Ajman's flag and red AJMAN, Umm Al Quwain's blue logo, and the
-calligraphy of Fujairah and Ras Al Khaimah.
+red logo, Sharjah's name, Ajman's flag and red AJMAN, Umm Al Quwain's blue logo, Fujairah's
+calligraphy, and Ras Al Khaimah's stacked calligraphy on a white plate.
 
 ![Plate designs](docs/images/emirates.png)
 

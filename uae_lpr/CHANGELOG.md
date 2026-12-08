@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.12
+- Ras Al Khaimah plate redrawn from the real design: white plate, the stacked calligraphy
+  logo (الخيمة rising over رأس) on the left with no English text, and a code as large as
+  the number.
+
 ## 0.3.11
 - Ras Al Khaimah plate drawn with its calligraphy logo (رأس الخيمة) on the left, like the
   real white plate, in both the long and short formats.
