@@ -189,26 +189,36 @@ class Storage:
             "AND (status IN ('confirmed','corrected') OR (status='auto' AND match_via IN ('exact','alias'))) "
             "ORDER BY ts")
 
+    def vehicle_image(self, read_id: int):
+        """The saved car picture of a read (BGR), or None."""
+        import cv2
+        import numpy as np
+
+        path = self.crop_path(read_id, "vehicle")
+        if not path.exists():
+            return None
+        return cv2.imdecode(np.frombuffer(path.read_bytes(), np.uint8), cv2.IMREAD_COLOR)
+
     def backfill_vehicle_colours(self, measure, limit: int = 5000) -> int:
         """Measure the car colour of reads saved before colours were measured.
 
         ``measure`` takes a BGR picture and returns a colour name or None. Reads
         with no usable colour (night pictures) get '' so they aren't measured again."""
-        import cv2
-        import numpy as np
-
         rows = self._query("SELECT id FROM reads WHERE has_vehicle=1 AND vehicle_colour IS NULL "
                            "ORDER BY ts DESC LIMIT ?", (limit,))
         done = 0
         for r in rows:
-            path = self.crop_path(r["id"], "vehicle")
-            img = None
-            if path.exists():
-                img = cv2.imdecode(np.frombuffer(path.read_bytes(), np.uint8), cv2.IMREAD_COLOR)
+            img = self.vehicle_image(r["id"])
             colour = measure(img) if img is not None else None
             self.update_read(r["id"], vehicle_colour=colour or "")
             done += bool(colour)
         return done
+
+    def reads_without_appearance(self, limit: int = 2000) -> list[dict]:
+        """Reads with a car picture saved before body type and appearance were measured."""
+        return self._query(
+            "SELECT id, emirate, code, number, status, match_via FROM reads "
+            "WHERE has_vehicle=1 AND appearance IS NULL ORDER BY ts DESC LIMIT ?", (limit,))
 
     def verified_reads(self) -> list[dict]:
         return self._query(

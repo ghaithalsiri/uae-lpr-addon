@@ -229,6 +229,9 @@ GPU or the Coral, so Frigate isn't slowed down. It gives:
 The **Learning** tab shows whether it's on, how long it takes per car, and how many of your
 cars it has learned.
 
+After an update, reads saved by older versions are measured once from their saved car
+pictures, in the background and slowly, so your confirmed reads teach it straight away.
+
 ## Live view
 
 The **Live** tab shows each camera set in `cameras` live from Frigate (5 frames a second,

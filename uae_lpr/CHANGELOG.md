@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.1
+- Reads saved before 0.4.0 get their body type and look measured from their saved car
+  pictures once, slowly, in the background, so your cars are recognised by their look
+  straight away instead of after new reads.
+
 ## 0.4.0
 - **Arrival and departure:** each read keeps when the car arrived and left (the start and
   end of its Frigate event), shown in Review and History with how long it stayed.

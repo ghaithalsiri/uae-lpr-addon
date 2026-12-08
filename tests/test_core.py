@@ -888,3 +888,17 @@ def test_real_vehicle_model_runs():
     m = VehicleModel(VEHICLE_ONNX)
     body, conf, f = m.analyse(_car((238, 238, 240)))
     assert f.shape == (1280,) and m.ms < 1000
+
+
+def test_older_reads_teach_your_cars_look(pipeline):
+    proc, _, _ = pipeline
+    _with_vehicle_model(proc)
+    st = proc.storage
+    ok, jpg = cv2.imencode(".jpg", _car((238, 238, 240)))
+    ids = [st.insert_read(camera="gate", emirate="DXB", code="A", number="12345", status=s,
+                          vehicle_jpeg=jpg.tobytes()) for s in ("confirmed", "confirmed", "rejected")]
+    st.insert_read(camera="gate", number="31642")  # no car picture
+    assert proc.backfill_appearance(pause=0) == 2
+    assert proc.gallery.samples("DXB A 12345") == 2
+    assert st.get_read(ids[2])["body_type"] == "SUV"
+    assert proc.backfill_appearance(pause=0) == 0  # done once

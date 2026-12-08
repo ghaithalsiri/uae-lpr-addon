@@ -474,6 +474,28 @@ class Processor:
         self.knowledge.remove_known(key)
         self.storage.delete_known(key)
 
+    def backfill_appearance(self, limit: int = 2000, pause: float = 0.02) -> int:
+        """Body type and look of reads saved before 0.4.0, from their car pictures, so
+        your cars are recognised by their look straight away. Returns the number of
+        your cars' pictures learned. Runs slowly on purpose (``pause`` between reads)."""
+        if self.vehicle_model is None:
+            return 0
+        learned = 0
+        for r in self.storage.reads_without_appearance(limit):
+            img = self.storage.vehicle_image(r["id"])
+            body, _, f = self.vehicle_model.analyse(img) if img is not None else (None, 0.0, None)
+            # '' / empty: measured, nothing usable, so it isn't tried again.
+            self.storage.update_read(r["id"], body_type=body or "",
+                                     appearance=to_blob(f) if f is not None else b"")
+            verified = r["status"] in ("confirmed", "corrected") or (
+                r["status"] == "auto" and r["match_via"] in ("exact", "alias"))
+            if f is not None and verified:
+                self.gallery.add(Plate(r["code"] or "", r["number"] or "", r["emirate"] or UNKNOWN).key, f)
+                learned += 1
+            if pause:
+                time.sleep(pause)
+        return learned
+
     def learning_summary(self) -> dict:
         known = list(self.knowledge.known.values())
         return {

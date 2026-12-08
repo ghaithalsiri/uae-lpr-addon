@@ -6,6 +6,7 @@ import asyncio
 import logging
 import os
 import signal
+import threading
 
 from aiohttp import web
 
@@ -52,7 +53,6 @@ def main() -> None:
         except Exception:  # noqa: BLE001
             log.exception("Measuring the colour of older reads failed")
 
-    import threading
     threading.Thread(target=backfill, name="colour-backfill", daemon=True).start()
 
     recognizer = Recognizer(
@@ -66,6 +66,15 @@ def main() -> None:
         if vehicle_model.available:
             log.info("Body type and car appearance: on (CPU, once per car)")
     processor = Processor(settings, storage, knowledge, classifier, recognizer, vehicle_model)
+    if processor.vehicle_model is not None:
+        def backfill_appearance():
+            try:
+                n = processor.backfill_appearance()
+                if n:
+                    log.info("Learned the look of your cars from %d older reads", n)
+            except Exception:  # noqa: BLE001
+                log.exception("Measuring the body type of older reads failed")
+        threading.Thread(target=backfill_appearance, name="appearance-backfill", daemon=True).start()
     bridge = Bridge(settings, processor, resolve_mqtt(settings))
     bridge.start()
 
