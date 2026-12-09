@@ -439,6 +439,8 @@ async function renderNotify() {
   box.innerHTML = n.enabled
     ? `<span>🔔 Notifications to <b>${esc(n.target)}</b> for <b>${esc({ all: "every car", others: "every car except yours", mine: "your cars", new: "cars seen for the first time" }[n.notify_for] || n.notify_for)}</b> · ${n.sent} sent</span>
        <button class="btn" id="ntest">Send test</button>${n.last_error ? `<span class="hint" style="color:#c62828">${esc(n.last_error)}</span>` : ""}`
+      + (n.recent && n.recent.length ? `<details class="hint" style="flex-basis:100%"><summary>Last cars and what was sent</summary>${n.recent.map((x) =>
+          `<div>${new Date(x.ts * 1000).toLocaleTimeString()} · ${esc(x.plate || x.camera)} · <b style="color:${x.status === "sent" ? "#2e7d32" : x.status === "failed" ? "#c62828" : "#6b7280"}">${esc(x.status)}</b>${x.reason ? " · " + esc(x.reason) : ""}</div>`).join("")}</details>` : "")
     : `<span class="hint">🔕 Notifications are off: set <code>notify_entity</code>, or <code>waha_url</code> and <code>waha_chat_ids</code> for WhatsApp with the car's picture, in the add-on options.</span>`;
   const b = $("#ntest");
   if (b) b.onclick = async () => {

@@ -172,7 +172,7 @@ def build_app(processor: Processor, run_in_thread) -> web.Application:
         return web.json_response({
             "enabled": bool(n and n.enabled), "target": n.describe() if n else "",
             "notify_for": n.notify_for if n else "", "sent": n.sent if n else 0,
-            "last_error": n.last_error if n else ""})
+            "last_error": n.last_error if n else "", "recent": list(n.recent) if n else []})
 
     @routes.post("/api/notify/test")
     async def notify_test(_):

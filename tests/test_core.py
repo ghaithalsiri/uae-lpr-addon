@@ -281,6 +281,39 @@ def test_low_confidence_kept_for_review_not_published(pipeline):
     assert rows and rows[0]["event_id"] == "ev7"
 
 
+class FakeNotifier:
+    enabled = True
+
+    def __init__(self):
+        self.calls, self.notes = [], []
+
+    def __call__(self, result, jpeg=None):
+        self.calls.append(result)
+
+    def note(self, plate, camera, status, reason=""):
+        self.notes.append((camera, status, reason))
+
+
+def test_unsure_read_and_no_plate_still_reach_the_notifier(pipeline):
+    proc, rec, published = pipeline
+    proc.notifier = FakeNotifier()
+    proc.publishers.append(proc.notifier)
+    rec.queue = [("Q7", 0.2)]
+    proc.add_image("ev7", "gate", "car", IMG)
+    proc.end_event("ev7")
+    assert not published
+    (r,) = proc.notifier.calls
+    assert r["unsure"] and r["final"] and r["event_id"] == "ev7"
+    rec.queue = [("A12345", 0.8)]  # a published read is sent once, by the publisher hook
+    proc.add_image("ev8", "gate", "car", IMG)
+    proc.end_event("ev8")
+    assert len(proc.notifier.calls) == 2 and not proc.notifier.calls[1].get("unsure")
+    rec.queue = [None]
+    proc.add_image("ev9", "gate", "car", IMG)
+    proc.end_event("ev9")
+    assert proc.notifier.notes == [("gate", "skipped", "a car was seen but no plate was read")]
+
+
 def test_state_survives_restart(pipeline, tmp_path):
     proc, rec, published = pipeline
     rec.queue = [("X9Z77", 0.9)] * 3

@@ -200,6 +200,8 @@ class Processor:
             log.info("%s [%s] ended: no plate found in %d frame(s)%s", st.camera, event_id,
                      st.frames_analysed, "" if st.frames_analysed else
                      " (no frames analysed: check that Frigate is reachable)")
+            if self.notifier is not None and self.notifier.enabled:
+                self.notifier.note("", st.camera, "skipped", "a car was seen but no plate was read")
             return
         self._maybe_publish(st, final=True)
         if st.read_id is not None and not swept:
@@ -408,6 +410,11 @@ class Processor:
         elif final and not confident:
             log.info("%s [%s] low-confidence read %s (%.2f) kept for review", st.camera,
                      st.event_id, result["display"], result["confidence"])
+        if final and st.published_key is None and self.notifier is not None \
+                and self.notifier.enabled:
+            # Not published (an unsure read, or an unknown plate with publish_unknown_plates
+            # off), but a car did arrive: still tell the notifier, marked when unsure.
+            self.notifier(dict(result, unsure=not confident), crop_frame.crop_jpeg or st.vehicle_jpeg)
 
     # ============================================================= learning
     def _learn_text(self, raw: str, plate: Plate) -> None:

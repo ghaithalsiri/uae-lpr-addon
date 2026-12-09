@@ -201,3 +201,15 @@ def test_waha_test_sends_last_car(ha):
 
 def test_waha_needs_chats():
     assert not Notifier("", waha_url="http://w:3000").enabled
+
+
+def test_decisions_are_recorded(ha):
+    n, calls = make(ha, notify_for="others", cooldown_min=10)
+    n(read(known=True, name="My car"))
+    n(read(event_id="e2", key="k2", display="K 31642 Dubai", unsure=True))
+    n(read(event_id="e3", key="k2", display="K 31642 Dubai"))
+    assert [(x["plate"], x["status"]) for x in n.recent] == [
+        ("K 31642 Dubai", "skipped"), ("K 31642 Dubai", "sent"), ("A 12345 Dubai", "skipped")]
+    assert "notify_for is others" in n.recent[2]["reason"]
+    assert "cooldown" in n.recent[0]["reason"] and "unsure" in n.recent[1]["reason"]
+    assert "⚠️ Unsure read" in posts(calls)[0][2]["message"]

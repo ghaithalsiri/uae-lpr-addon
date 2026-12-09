@@ -296,7 +296,12 @@ seen before shows how often and when it was last here.
   `all` every car, `mine` only your trusted plates, `new` only plates never seen before.
 * **Test it:** the **Learning** tab shows where notifications go and how many were sent, the
   last error if one failed, and a **Send test** button (with WAHA it sends the picture of the
-  last car read).
+  last car read). **Last cars and what was sent** lists each car and why it was or wasn't
+  sent (your car with `notify_for: others`, the cooldown, no plate read, or WAHA's error);
+  the add-on log has the same lines (`Notification sent`, `Notification skipped`).
+* **Unsure reads are sent too**, marked *⚠️ Unsure read: check it in Review*: a car did
+  arrive even if its plate wasn't read well. A car whose plate wasn't read at all isn't
+  sent.
 * The add-on calls Home Assistant through the Supervisor, so no token is needed. Messages
   sent through `notify_entity` are text only; use WAHA for the picture. For other conditions
   (only at night, only when away), use an automation on the `event` entity instead (see [Home Assistant entities](#home-assistant-entities)).

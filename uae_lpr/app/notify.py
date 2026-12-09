@@ -25,6 +25,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from collections import deque
 from datetime import datetime
 
 log = logging.getLogger(__name__)
@@ -55,6 +56,8 @@ def format_message(r: dict) -> tuple[str, str]:
         lines.append(" · ".join(c for c in car if c))
     if r.get("notes"):
         lines.append(f"📝 {r['notes']}")
+    if r.get("unsure"):
+        lines.append("⚠️ Unsure read: check it in Review")
     if r.get("known"):
         lines.append("✅ Your car (trusted)")
     elif r.get("looks_like"):
@@ -126,6 +129,13 @@ class Notifier:
         self._entity: bool | None = None  # notify entity (new style) or legacy service
         self.sent = 0
         self.last_error = ""
+        self.recent: deque = deque(maxlen=15)  # what happened to each car, for the UI
+
+    def note(self, plate: str, camera: str, status: str, reason: str = "") -> None:
+        """Remember (and log) what happened to one car: sent, skipped or failed."""
+        self.recent.appendleft({"ts": time.time(), "plate": plate, "camera": camera,
+                                "status": status, "reason": reason})
+        log.info("Notification %s: %s%s", status, plate or camera, f" ({reason})" if reason else "")
 
     @property
     def waha(self) -> bool:
@@ -175,11 +185,17 @@ class Notifier:
             for d in (self._events, self._plates):  # keep these small
                 for k in [k for k, t in d.items() if now - t > max(self.cooldown, 3600)]:
                     d.pop(k, None)
+            plate, cam = result.get("display", ""), result.get("camera", "")
             if not wanted(result, self.notify_for):
+                why = {"others": "your car; notify_for is others", "mine": "not one of your cars",
+                       "new": "seen before; notify_for is new"}.get(self.notify_for, "")
+                self.note(plate, cam, "skipped", why)
                 return
             key = result.get("key", "")
             last = self._plates.get(key)
             if last and now - last < self.cooldown:
+                self.note(plate, cam, "skipped",
+                          f"same plate {int((now - last) // 60)} min ago (notify_cooldown)")
                 return  # the same car again within the cooldown
             self._plates[key] = now
         title, message = format_message(result)
@@ -197,7 +213,9 @@ class Notifier:
             except Exception:  # noqa: BLE001
                 log.exception("Reading the car picture failed")
                 image = result.get("_jpeg")
-        self.send(title, message, image)
+        ok = self.send(title, message, image)
+        self.note(result.get("display", ""), result.get("camera", ""), "sent" if ok else "failed",
+                  ("" if ok else self.last_error[:160]) + (" · unsure read" if result.get("unsure") else ""))
 
     def send_test(self) -> bool:
         title, message = "🚗 UAE Plate Recognition", "Test notification: notifications for cars are working."

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.9
+- **Why wasn't a car notified?** The Learning tab lists the last cars and what happened to
+  each (sent, skipped and why, or failed with the error), and the log says the same. Your own
+  cars aren't sent with `notify_for: others` (the default): use `all` to get them too.
+- Low-confidence reads, which go only to Review, are now notified too, marked
+  *⚠️ Unsure read*. So are unknown plates when `publish_unknown_plates` is off.
+
 ## 0.4.8
 - README: new screenshots of every tab, a notification example, and notification setup in
   the install steps.
