@@ -119,9 +119,10 @@ and are sent to Home Assistant.
 
 **Learning.** Accuracy over time, where notifications go (with a **Send test** button), the inference device, **your cars by their look** (how many
 pictures of each car the appearance model has learned, and which are recognised), the plate design and sample count of each
-emirate, learned character confusions, and the training dataset download.
+emirate, learned character confusions, the training dataset download, and storage (clear saved
+pictures, delete old reads).
 
-![Learning tab](docs/images/learning.png?v=0.5.1)
+![Learning tab](docs/images/learning.png?v=0.5.1b)
 
 **Storage and pictures** (in Learning). How many pictures are saved and how much space they
 and the database use. Clear saved pictures (older than 7, 30, 90 days, or all) without losing
