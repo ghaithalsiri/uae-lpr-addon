@@ -131,6 +131,10 @@ your two cars' names, never trust a stranger's car.
 | `notify_entity` | – | A notify entity or service to message for each car, e.g. `notify.waha_me` (WhatsApp) or `notify.mobile_app_phone`. Empty: no notifications. See [Notifications](#notifications) |
 | `notify_for` | `others` | `others` (every car except your trusted plates), `all`, `mine` or `new` (plates seen for the first time) |
 | `notify_cooldown` | `10` | Minutes before the same plate is notified again |
+| `waha_url` | – | Your WAHA add-on, e.g. `http://xxxxxxxx-waha:3000`, to send WhatsApp messages **with the car's picture**. See [Notifications](#notifications) |
+| `waha_api_key` | – | WAHA's API key (`X-Api-Key`) |
+| `waha_session` | `default` | The WAHA session to send from |
+| `waha_chat_ids` | – | Who gets them: `971501234567@c.us`, a phone number (`+971 50 123 4567`) or a group (`…@g.us`) |
 | `known_plates` | – | `- plate: "DXB A 12345"` / `name: "My car"`. You can also add, rename and remove plates in the **Plates** tab; a name changed there wins over the one here |
 | `mqtt_*` | auto | Leave empty to use the Mosquitto add-on |
 
@@ -251,10 +255,29 @@ pictures, in the background and slowly, so your confirmed reads teach it straigh
 
 ## Notifications
 
-Set `notify_entity` to any Home Assistant notify entity or notify service and the add-on
-sends a short message for each car, for example to WhatsApp with the
-[WhatsApp integration](https://github.com/sebastian-greco/home-assistant-whatsapp)
-(`notify.waha_me`) or to the Home Assistant app (`notify.mobile_app_phone`):
+The add-on sends a short message for each car, in one of two ways (or both):
+
+* **WhatsApp with the car's picture**, straight through the
+  [WAHA](https://waha.devlike.pro) API: set `waha_url`, `waha_api_key` and `waha_chat_ids`.
+  The picture is the car as the add-on saved it (the same one as in History), and the
+  details are its caption.
+* **Text to any Home Assistant notify entity or service**: set `notify_entity`, for example
+  `notify.waha_me` from the
+  [WhatsApp integration](https://github.com/sebastian-greco/home-assistant-whatsapp) or the
+  Home Assistant app (`notify.mobile_app_phone`). With WAHA set up too, this is the
+  fallback: if the picture can't be sent, the text goes here with a warning.
+
+```yaml
+waha_url: http://xxxxxxxx-waha:3000
+waha_api_key: YOUR_WAHA_API_KEY
+waha_chat_ids:
+  - "971501234567@c.us"
+notify_entity: notify.waha_me          # optional text fallback
+notify_for: others
+```
+
+The WAHA URL is the add-on's hostname as Home Assistant shows it on the WAHA add-on page
+(add-ons reach each other by that name). A message looks like:
 
 ```
 🚗 Dubai K 31642 · Unknown car
@@ -272,10 +295,11 @@ seen before shows how often and when it was last here.
 * **Which cars:** `notify_for: others` (the default) is every car except your trusted plates,
   `all` every car, `mine` only your trusted plates, `new` only plates never seen before.
 * **Test it:** the **Learning** tab shows where notifications go and how many were sent, the
-  last error if one failed, and a **Send test** button.
+  last error if one failed, and a **Send test** button (with WAHA it sends the picture of the
+  last car read).
 * The add-on calls Home Assistant through the Supervisor, so no token is needed. Messages
-  are text only. For a picture, or for other conditions (only at night, only when away), use
-  an automation on the `event` entity instead (see [Home Assistant entities](#home-assistant-entities)).
+  sent through `notify_entity` are text only; use WAHA for the picture. For other conditions
+  (only at night, only when away), use an automation on the `event` entity instead (see [Home Assistant entities](#home-assistant-entities)).
 
 ## Live view
 

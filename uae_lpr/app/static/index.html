@@ -437,9 +437,9 @@ async function renderNotify() {
   const n = await api("api/notify").catch(() => null), box = $("#notifybox");
   if (!n || !box) return;
   box.innerHTML = n.enabled
-    ? `<span>🔔 Notifications to <code>${esc(n.target)}</code> for <b>${esc({ all: "every car", others: "every car except yours", mine: "your cars", new: "cars seen for the first time" }[n.notify_for] || n.notify_for)}</b> · ${n.sent} sent</span>
+    ? `<span>🔔 Notifications to <b>${esc(n.target)}</b> for <b>${esc({ all: "every car", others: "every car except yours", mine: "your cars", new: "cars seen for the first time" }[n.notify_for] || n.notify_for)}</b> · ${n.sent} sent</span>
        <button class="btn" id="ntest">Send test</button>${n.last_error ? `<span class="hint" style="color:#c62828">${esc(n.last_error)}</span>` : ""}`
-    : `<span class="hint">🔕 Notifications are off: set <code>notify_entity</code> (e.g. a WhatsApp notify entity) in the add-on options.</span>`;
+    : `<span class="hint">🔕 Notifications are off: set <code>notify_entity</code>, or <code>waha_url</code> and <code>waha_chat_ids</code> for WhatsApp with the car's picture, in the add-on options.</span>`;
   const b = $("#ntest");
   if (b) b.onclick = async () => {
     try { await post("api/notify/test"); toast("Test notification sent"); } catch (e) { toast(e.message); }

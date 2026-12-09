@@ -1,8 +1,12 @@
 """Notifications through a Home Assistant notify entity or service.
 
-Sends a short text message for each car (once per Frigate event), for example to a
-WhatsApp notify entity such as ``notify.waha_me``. Uses the Home Assistant API through
-the Supervisor (``homeassistant_api``), so no token has to be configured.
+Sends a short message for each car (once per Frigate event):
+
+* with the car's picture straight to WhatsApp through the WAHA API (``waha_url``,
+  ``waha_api_key``, ``waha_chat_ids``), and/or
+* as text to a Home Assistant notify entity or service such as ``notify.waha_me``, through
+  the Supervisor (``homeassistant_api``), so no token has to be configured. When WAHA is
+  set up too, this is the fallback used if the picture can't be sent.
 
 Which cars: ``notify_for``
   all     every car whose plate was read
@@ -13,6 +17,7 @@ Which cars: ``notify_for``
 
 from __future__ import annotations
 
+import base64
 import json
 import logging
 import os
@@ -66,6 +71,23 @@ def format_message(r: dict) -> tuple[str, str]:
     return title, "\n".join(lines)
 
 
+def waha_base(url: str) -> str:
+    """``http://host:3000`` from a base URL or a full ``.../api/sendImage`` URL."""
+    url = (url or "").strip().rstrip("/")
+    for tail in ("/api/sendImage", "/api/sendText", "/api"):
+        url = url.removesuffix(tail)
+    return url
+
+
+def chat_id(c: str) -> str:
+    """``971501234567@c.us`` from a phone number (+971 50 123 4567) or a WhatsApp chat id."""
+    c = str(c).strip()
+    if "@" in c:
+        return c
+    digits = "".join(ch for ch in c if ch.isdigit()).lstrip("0")
+    return f"{digits}@c.us" if digits else ""
+
+
 def wanted(r: dict, notify_for: str) -> bool:
     if notify_for == "all":
         return True
@@ -81,8 +103,17 @@ class Notifier:
     and per plate within ``cooldown`` seconds (a parked car doesn't repeat)."""
 
     def __init__(self, target: str, notify_for: str = "others", cooldown_min: float = 10,
-                 api: str | None = None, token: str | None = None, settle: float = 4) -> None:
+                 api: str | None = None, token: str | None = None, settle: float = 4,
+                 waha_url: str = "", waha_api_key: str = "", waha_session: str = "default",
+                 waha_chat_ids: list | None = None) -> None:
         self.target = (target or "").strip()
+        self.waha_url = waha_base(waha_url)
+        self.waha_key = (waha_api_key or "").strip()
+        self.waha_session = (waha_session or "default").strip()
+        self.chats = [c for c in (chat_id(c) for c in (waha_chat_ids or [])) if c]
+        # set by main: the saved car picture (JPEG) of a read, and the latest one for tests
+        self.image_for = lambda result: None
+        self.latest_image = lambda: None
         self.notify_for = notify_for if notify_for in NOTIFY_FOR else "others"
         self.cooldown = float(cooldown_min) * 60
         self.api = api or "http://supervisor/core/api"
@@ -97,8 +128,22 @@ class Notifier:
         self.last_error = ""
 
     @property
+    def waha(self) -> bool:
+        return bool(self.waha_url and self.chats)
+
+    @property
     def enabled(self) -> bool:
-        return bool(self.target)
+        return bool(self.target) or self.waha
+
+    def describe(self) -> str:
+        parts = []
+        if self.waha:
+            n = len(self.chats)
+            parts.append(f"WhatsApp (WAHA) with picture to {n} chat{'s' if n > 1 else ''}")
+        if self.target:
+            name = self.target if self.target.startswith("notify.") else f"notify.{self.target}"
+            parts.append(("text fallback " if self.waha else "") + name)
+        return ", ".join(parts)
 
     # ------------------------------------------------------------ deciding
     def __call__(self, result: dict, _jpeg: bytes | None = None) -> None:
@@ -112,7 +157,7 @@ class Notifier:
             if ev in self._events:
                 return  # one message per car visit
             first = ev not in self._pending
-            self._pending[ev] = dict(result)
+            self._pending[ev] = dict(result, _jpeg=_jpeg)
         if result.get("final"):
             self._flush(ev)
         elif first:
@@ -139,10 +184,32 @@ class Notifier:
             self._plates[key] = now
         title, message = format_message(result)
         if self.settle:
-            threading.Thread(target=self.send, args=(title, message), daemon=True,
-                             name="notify").start()
+            threading.Thread(target=self._send_result, args=(result, title, message),
+                             daemon=True, name="notify").start()
         else:  # tests
-            self.send(title, message)
+            self._send_result(result, title, message)
+
+    def _send_result(self, result: dict, title: str, message: str) -> None:
+        image = None
+        if self.waha:
+            try:
+                image = self.image_for(result) or result.get("_jpeg")
+            except Exception:  # noqa: BLE001
+                log.exception("Reading the car picture failed")
+                image = result.get("_jpeg")
+        self.send(title, message, image)
+
+    def send_test(self) -> bool:
+        title, message = "🚗 UAE Plate Recognition", "Test notification: notifications for cars are working."
+        image = None
+        if self.waha:
+            try:
+                image = self.latest_image()
+            except Exception:  # noqa: BLE001
+                image = None
+            if image:
+                message += "\nThis is the last car that was read."
+        return self.send(title, message, image)
 
     # ------------------------------------------------------------- sending
     def _request(self, method: str, path: str, body: dict | None = None) -> tuple[int, str]:
@@ -156,8 +223,64 @@ class Notifier:
         except urllib.error.HTTPError as e:
             return e.code, e.read().decode(errors="replace")
 
-    def send(self, title: str, message: str) -> bool:
-        """Send now; returns True when Home Assistant accepted it."""
+    def send(self, title: str, message: str, image: bytes | None = None) -> bool:
+        """Send now (WAHA first when set up, else or on failure the notify entity);
+        returns True when it was accepted."""
+        if self.waha:
+            if self._send_waha(title, message, image):
+                return True
+            if not self.target:
+                return False
+            waha_error = self.last_error
+            ok = self._send_ha(title, message + "\n⚠️ The picture could not be sent.")
+            self.last_error = waha_error if ok else f"{waha_error}; {self.last_error}"
+            return ok
+        return self._send_ha(title, message)
+
+    def _waha_request(self, path: str, body: dict) -> tuple[int, str]:
+        headers = {"Content-Type": "application/json", "Accept": "application/json"}
+        if self.waha_key:
+            headers["X-Api-Key"] = self.waha_key
+        req = urllib.request.Request(self.waha_url + path, method="POST",
+                                     data=json.dumps(body).encode(), headers=headers)
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:  # noqa: S310 (user's WAHA)
+                return resp.status, resp.read().decode(errors="replace")
+        except urllib.error.HTTPError as e:
+            return e.code, e.read().decode(errors="replace")
+
+    def _send_waha(self, title: str, message: str, image: bytes | None) -> bool:
+        text = f"*{title}*\n\n{message}"  # WhatsApp bold
+        errors = []
+        for i, chat in enumerate(self.chats):
+            if i:
+                time.sleep(1)  # WhatsApp dislikes bursts
+            if image:
+                path, body = "/api/sendImage", {
+                    "session": self.waha_session, "chatId": chat, "caption": text,
+                    "file": {"mimetype": "image/jpeg", "filename": f"car_{int(time.time())}.jpg",
+                             "data": base64.b64encode(image).decode()}}
+            else:
+                path, body = "/api/sendText", {"session": self.waha_session, "chatId": chat,
+                                               "text": text}
+            try:
+                status, answer = self._waha_request(path, body)
+            except (OSError, ValueError) as e:
+                status, answer = 0, str(e)
+            if not 200 <= status < 300:
+                errors.append(f"WAHA answered {status} for {chat.split('@')[0][-4:].rjust(8, '•')}: "
+                              f"{answer[:200]}")
+        if errors:
+            self.last_error = "; ".join(errors)
+            log.warning("WhatsApp (WAHA) notification failed: %s", self.last_error)
+            return False
+        self.sent += 1
+        self.last_error = ""
+        log.info("WhatsApp (WAHA) notification sent%s: %s", " with picture" if image else "", title)
+        return True
+
+    def _send_ha(self, title: str, message: str) -> bool:
+        """Send through Home Assistant; returns True when it accepted it."""
         if not self.token:
             self.last_error = "No Home Assistant API access (runs only as a Home Assistant add-on)"
             log.warning("Notification not sent: %s", self.last_error)

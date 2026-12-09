@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.7
+- **WhatsApp with the car's picture:** set `waha_url`, `waha_api_key` and `waha_chat_ids`
+  (phone numbers, `…@c.us` or groups `…@g.us`) and each notification is sent through WAHA
+  with the car's picture and the details as the caption. With `notify_entity` set too, the
+  text goes there if the picture can't be sent. **Send test** sends the last car's picture.
+
 ## 0.4.6
 - **Notifications:** set `notify_entity` (for example a WhatsApp notify entity such as
   `notify.waha_me`, or `notify.mobile_app_phone`) and get one message per car: plate, name,

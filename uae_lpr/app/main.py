@@ -76,11 +76,23 @@ def main() -> None:
                 log.exception("Measuring the body type of older reads failed")
         threading.Thread(target=backfill_appearance, name="appearance-backfill", daemon=True).start()
     from .notify import Notifier
-    processor.notifier = Notifier(settings.notify_entity, settings.notify_for,
-                                  float(settings.notify_cooldown))
-    if processor.notifier.enabled:
-        processor.publishers.append(processor.notifier)
-        log.info("Notifications: %s, for %s cars", settings.notify_entity, processor.notifier.notify_for)
+    notifier = Notifier(settings.notify_entity, settings.notify_for, float(settings.notify_cooldown),
+                        waha_url=settings.waha_url, waha_api_key=settings.waha_api_key,
+                        waha_session=settings.waha_session, waha_chat_ids=settings.waha_chat_ids)
+
+    def car_picture(read_id):
+        path = storage.crop_path(int(read_id), "vehicle") if read_id else None
+        return path.read_bytes() if path and path.exists() else None
+
+    notifier.image_for = lambda result: car_picture(result.get("read_id"))
+    notifier.latest_image = lambda: next(
+        (img for r in storage.list_reads(limit=20) if (img := car_picture(r["id"]))), None)
+    processor.notifier = notifier
+    if notifier.enabled:
+        processor.publishers.append(notifier)
+        log.info("Notifications: %s, for %s cars", notifier.describe(), notifier.notify_for)
+    elif settings.waha_url or settings.waha_chat_ids:
+        log.warning("WhatsApp (WAHA) needs both waha_url and waha_chat_ids")
     bridge = Bridge(settings, processor, resolve_mqtt(settings))
     bridge.start()
 

@@ -62,6 +62,18 @@ configuration:
   notify_cooldown:
     name: Notification cooldown (minutes)
     description: Don't notify again for the same plate within this time (a car moving around in the driveway).
+  waha_url:
+    name: WAHA URL (WhatsApp with pictures)
+    description: Your WAHA add-on, e.g. http://xxxxxxxx-waha:3000 (a full .../api/sendImage URL works too). With chat IDs set, each message is sent with the car's picture.
+  waha_api_key:
+    name: WAHA API key
+    description: The API key of your WAHA add-on (X-Api-Key). Leave empty if WAHA has none.
+  waha_session:
+    name: WAHA session
+    description: The WAHA session to send from; usually default.
+  waha_chat_ids:
+    name: WhatsApp chats
+    description: Who gets the messages, e.g. 971501234567@c.us or a phone number such as +971 50 123 4567; a group id (…@g.us) works too.
   known_plates:
     name: Known plates
     description: 'Trusted plates, e.g. plate: "DXB A 12345", name: "My car". You can also add them in the web UI.'

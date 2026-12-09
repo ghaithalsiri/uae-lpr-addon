@@ -9,7 +9,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "uae_lpr"))
 
-from app.notify import Notifier, format_message, wanted  # noqa: E402
+import base64  # noqa: E402
+
+from app.notify import Notifier, chat_id, format_message, waha_base, wanted  # noqa: E402
 
 
 def read(**kw):
@@ -41,8 +43,10 @@ def ha():
 
         def do_POST(self):
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-            calls.append(("POST", self.path, body, self.headers.get("Authorization")))
-            self._reply(200 if self.path != "/api/services/notify/broken" else 500)
+            calls.append(("POST", self.path, body, self.headers.get("Authorization")
+                          or self.headers.get("X-Api-Key")))
+            bad = self.path == "/api/services/notify/broken" or body.get("session") == "down"
+            self._reply(500 if bad else 201)
 
     srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -139,3 +143,61 @@ def test_disabled_and_no_token():
     n(read())  # nothing happens
     n = Notifier("notify.waha_me", token="")
     assert not n.send("t", "m") and "Home Assistant" in n.last_error
+
+
+def waha(ha, **kw):
+    url, calls, _ = ha
+    kw.setdefault("waha_chat_ids", ["+971 50 000 0001", "120363000000000000@g.us"])
+    return Notifier(kw.pop("target", ""), "all", 0, api=url, token="tok", settle=0,
+                    waha_url=url.removesuffix("/api") + "/api/sendImage", waha_api_key="k", **kw), calls
+
+
+def test_waha_helpers():
+    assert waha_base("http://x-waha:3000/api/sendImage") == "http://x-waha:3000"
+    assert waha_base("http://x-waha:3000/") == "http://x-waha:3000"
+    assert chat_id("+971 50 000 0001") == "971500000001@c.us"
+    assert chat_id("971500000001@c.us") == "971500000001@c.us" and chat_id("x") == ""
+
+
+def test_waha_sends_the_car_picture_to_each_chat(ha):
+    n, calls = waha(ha)
+    assert n.enabled and n.describe() == "WhatsApp (WAHA) with picture to 2 chats"
+    n.image_for = lambda r: b"JPEGDATA" if r["read_id"] == 7 else None
+    n(read(read_id=7), b"plate crop")
+    (_, p1, b1, key), (_, _, b2, _) = posts(calls)
+    assert p1 == "/api/sendImage" and key == "k" and b1["session"] == "default"
+    assert [b1["chatId"], b2["chatId"]] == ["971500000001@c.us", "120363000000000000@g.us"]
+    assert base64.b64decode(b1["file"]["data"]) == b"JPEGDATA" and b1["file"]["mimetype"] == "image/jpeg"
+    assert b1["caption"].startswith("*🚗 A 12345 Dubai · Unknown car*\n\n")
+    assert n.sent == 1
+
+
+def test_waha_uses_the_published_picture_or_text(ha):
+    n, calls = waha(ha, waha_chat_ids=["971500000001"])
+    n(read(read_id=8), b"crop")
+    assert base64.b64decode(posts(calls)[0][2]["file"]["data"]) == b"crop"
+    n(read(event_id="e2", key="other", read_id=9))
+    assert posts(calls)[1][1] == "/api/sendText" and "A 12345" in posts(calls)[1][2]["text"]
+
+
+def test_waha_failure_falls_back_to_notify_entity(ha):
+    n, calls = waha(ha, target="notify.waha_me", waha_session="down", waha_chat_ids=["971500000001"])
+    assert n.describe() == "WhatsApp (WAHA) with picture to 1 chat, text fallback notify.waha_me"
+    assert n.send("t", "m", b"img")
+    fallback = posts(calls)[-1]
+    assert fallback[1] == "/api/services/notify/send_message" and "picture could not" in fallback[2]["message"]
+    assert "WAHA answered 500" in n.last_error and "971500000001" not in n.last_error
+    n2, _ = waha(ha, waha_session="down")
+    assert not n2.send("t", "m") and "500" in n2.last_error
+
+
+def test_waha_test_sends_last_car(ha):
+    n, calls = waha(ha, waha_chat_ids=["971500000001"])
+    n.latest_image = lambda: b"LAST"
+    assert n.send_test()
+    body = posts(calls)[0][2]
+    assert base64.b64decode(body["file"]["data"]) == b"LAST" and "last car" in body["caption"]
+
+
+def test_waha_needs_chats():
+    assert not Notifier("", waha_url="http://w:3000").enabled
