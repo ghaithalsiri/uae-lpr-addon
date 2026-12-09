@@ -74,24 +74,6 @@ configuration:
   waha_chat_ids:
     name: WhatsApp chats
     description: Who gets the messages, e.g. 971501234567@c.us or a phone number such as +971 50 123 4567; a group id (…@g.us) works too.
-  gate_entity:
-    name: Gate to open for your cars
-    description: e.g. cover.garage_gate (also a switch, button, lock, script or input_boolean). Choose which cars open it in the My cars tab. Empty turns it off.
-  gate_cameras:
-    name: Gate cameras
-    description: Only reads from these Frigate cameras open the gate, e.g. driveway. Empty means any camera.
-  gate_hours:
-    name: Gate hours
-    description: Only open between these times, e.g. 05:00-23:00 (may pass midnight, e.g. 18:00-02:00). Empty means any time.
-  gate_strict:
-    name: Only when the full plate is read
-    description: Open only when the code and number were read. Off also opens when only the number was read and only one of your cars has it, or the car's look decided between two of your cars with the same number.
-  gate_cooldown:
-    name: Gate cooldown (seconds)
-    description: Don't open again within this time after an opening.
-  gate_notify:
-    name: Tell me when the gate opens
-    description: Send a message through your notifications (WhatsApp or notify entity) each time the gate is opened.
   known_plates:
     name: Known plates
     description: 'Trusted plates, e.g. plate: "DXB A 12345", name: "My car". You can also add them in the web UI.'

@@ -34,6 +34,12 @@
   .mycar .kedit > input, .mycar .kedit > select { width: 100%; box-sizing: border-box; }
   details.addcar { padding: 10px 14px; gap: 0; }
   details.addcar summary { cursor: pointer; }
+  .gateform { display: grid; grid-template-columns: 130px 1fr; gap: 12px 14px; margin-top: 12px; border-top: 1px solid var(--line); padding-top: 12px; }
+  .gateform h4 { grid-column: 1 / -1; margin: 0; }
+  .gateform > label { font-weight: 600; padding-top: 6px; }
+  .gateform .chk { margin-right: 14px; white-space: nowrap; }
+  .gateform select#gentity option { padding: 3px 4px; }
+  .tp select { padding: 4px 6px; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 14px; }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
   .imgs { display: flex; gap: 8px; align-items: center; min-height: 60px; overflow: hidden; }
@@ -413,17 +419,20 @@ async function renderMyCars() {
   const rows = all.filter(r => r.trusted);
   const v = $("#view");
   const status = (x) => `<b style="color:${x.status === "opened" ? "#2e7d32" : x.status === "failed" ? "#c62828" : "#6b7280"}">${esc(x.status)}</b>`;
-  const gateBox = gate.enabled ? `<div class="card" style="margin-bottom:14px">
-      <div class="row" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
-        <span>🚪 <b>Gate</b> <code>${esc(gate.entity)}</code> opens for <b>${gate.cars}</b> of your cars
-        ${gate.cameras.length ? ` · cameras ${esc(gate.cameras.join(", "))}` : " · any camera"}
-        ${gate.hours ? ` · ${esc(gate.hours)}` : " · any time"}${gate.strict ? " · full plate only" : ""} · ${gate.opened} opened</span>
-        <button class="btn" id="gopen">Open gate now</button></div>
+  const gateBox = `<div class="card" style="margin-bottom:14px" id="gatecard">${gate.enabled ? `
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+        <span>🚪 <b>${esc(gate.name || "Gate")}</b> <code>${esc(gate.entity)}</code> opens for <b>${gate.cars}</b> of your cars
+        · ${gate.cameras.length ? esc(gate.cameras.join(", ")) : "any camera"}
+        · ${gate.hours ? hours12(gate.hours) : "any time"}${gate.strict ? " · full plate only" : ""} · ${gate.opened} opened</span>
+        <button class="btn" id="gopen">Open gate now</button><button class="btn" id="gset">⚙ Gate settings</button></div>
       ${gate.last_error ? `<div class="hint" style="color:#c62828">${esc(gate.last_error)}</div>` : ""}
       ${gate.recent.length ? `<details class="hint"><summary>Last cars at the gate</summary>${gate.recent.map(x =>
         `<div>${new Date(x.ts * 1000).toLocaleTimeString()} · ${esc(x.name || x.plate || x.camera)}${x.plate && x.name ? " (" + esc(x.plate) + ")" : ""} · ${status(x)}${x.reason ? " · " + esc(x.reason) : ""}</div>`).join("")}</details>` : ""}
-      <div class="hint">Tick <b>🚪 Opens the gate</b> on each car below that may open it.</div></div>`
-    : `<p class="hint">🚪 To open a gate for your cars, set <code>gate_entity</code> (e.g. <code>cover.garage_gate</code>) in the add-on options${gate.error ? `: <span style="color:#c62828">${esc(gate.error)}</span>` : ""}.</p>`;
+      <div class="hint">Tick <b>🚪 Opens the gate</b> on each car below that may open it.</div>`
+    : `<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+        <span>🚪 <b>Open a gate for your cars</b>: the add-on opens your gate or garage door when one of the cars you tick is read.</span>
+        <button class="btn primary" id="gset">Set up the gate</button></div>`}
+      <div id="gatesettings"></div></div>`;
   const look = (n) => !BODY.length ? "" : n >= 2
     ? `<span class="chip ok" title="${n} pictures learned: told apart by its look">recognised by look</span>`
     : `<span class="chip" title="The look is learned from reads of this car you confirm, or that read the full plate">learning its look (${n}/2)</span>`;
@@ -458,6 +467,7 @@ async function renderMyCars() {
         <button class="btn danger" data-key="${esc(r.key)}" data-name="${esc(r.name || r.display)}">Remove</button></div>
     </div>`).join("") || `<div class="empty">No cars yet: add one above, or tick <b>My car (trusted)</b> when you fix a read.</div>`}</div>
     <datalist id="colourlist">${COLOURS.map(c => `<option value="${c}">`).join("")}</datalist>`;
+  $("#gset").onclick = () => gateSettings(gate);
   if ($("#gopen")) $("#gopen").onclick = async () => {
     if (!confirm(`Open ${gate.entity} now?`)) return;
     try { await post("api/gate/open"); toast("Gate opened"); } catch (e) { toast(e.message); }
@@ -504,6 +514,85 @@ async function renderMyCars() {
     if (!confirm(`Remove ${b.dataset.name} from your cars? Its reads stay; it is no longer trusted.`)) return;
     await api(`api/known?key=${encodeURIComponent(b.dataset.key)}`, { method: "DELETE" }); renderMyCars();
   });
+}
+
+// Gate times: kept as 24-hour "HH:MM-HH:MM", shown and picked in 12-hour format.
+function time12(hhmm) {
+  const [h, m] = hhmm.split(":").map(Number);
+  return `${(h % 12) || 12}:${String(m).padStart(2, "0")} ${h < 12 || h === 24 ? "AM" : "PM"}`;
+}
+function hours12(range) { const [a, b] = range.split("-"); return `${time12(a)} – ${time12(b)}`; }
+function timePicker(id, hhmm) {
+  const [h, m] = hhmm.split(":").map(Number), mins = Math.round(m / 5) * 5 % 60;
+  const opt = (v, t, sel) => `<option value="${v}" ${sel ? "selected" : ""}>${t}</option>`;
+  return `<span class="tp" id="${id}">
+    <select class="th">${[12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(x => opt(x, x, x === ((h % 12) || 12))).join("")}</select>:<select class="tm">${
+      Array.from({ length: 12 }, (_, i) => i * 5).map(x => opt(x, String(x).padStart(2, "0"), x === mins)).join("")}</select>
+    <select class="ta">${opt("AM", "AM", h < 12)}${opt("PM", "PM", h >= 12)}</select></span>`;
+}
+function readTime(id) {
+  const el = $(`#${id}`), h12 = +$(".th", el).value, m = +$(".tm", el).value, pm = $(".ta", el).value === "PM";
+  const h = (h12 % 12) + (pm ? 12 : 0);
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+}
+
+async function gateSettings(gate) {
+  const box = $("#gatesettings");
+  box.innerHTML = `<p class="hint">Loading your Home Assistant entities…</p>`;
+  const [ents, cams] = await Promise.all([
+    api("api/ha/gate_entities").catch(e => ({ error: e.message })),
+    api("api/live/cameras").catch(() => ({ cameras: [] }))]);
+  const list = Array.isArray(ents) ? ents : [];
+  if (gate.entity && !list.some(e => e.entity_id === gate.entity))
+    list.unshift({ entity_id: gate.entity, name: gate.entity, domain: gate.entity.split(".")[0], state: "not found" });
+  const KIND = { cover: "Covers (gates, garage doors)", switch: "Switches", button: "Buttons", lock: "Locks",
+                 script: "Scripts", input_boolean: "Input booleans", input_button: "Input buttons" };
+  const groups = Object.keys(KIND).filter(d => list.some(e => e.domain === d));
+  const [from, to] = (gate.hours || "05:00-23:00").split("-");
+  const camList = [...new Set([...(cams.cameras || []), ...gate.cameras])];
+  const sel = new Set(gate.cameras.map(c => c.toLowerCase()));
+  box.innerHTML = `<div class="gateform">
+    <h4>Gate settings</h4>
+    <label>Gate to open</label>
+    <div>${ents.error ? `<div class="hint" style="color:#c62828">Couldn't read your Home Assistant entities: ${esc(ents.error)}</div>` : ""}
+      <input id="gfilter" placeholder="Search your entities…" style="width:100%;box-sizing:border-box;margin-bottom:6px">
+      <select id="gentity" size="8" style="width:100%">
+        <option value="" ${!gate.entity ? "selected" : ""}>— None: the add-on doesn't open a gate —</option>
+        ${groups.map(d => `<optgroup label="${KIND[d]}">${list.filter(e => e.domain === d).map(e =>
+          `<option value="${esc(e.entity_id)}" data-name="${esc(e.name)}" ${e.entity_id === gate.entity ? "selected" : ""}>${esc(e.name)} · ${esc(e.entity_id)}${e.state ? " (" + esc(e.state) + ")" : ""}</option>`).join("")}</optgroup>`).join("")}
+      </select>
+      <div class="hint">A cover is opened, a switch, script or input boolean turned on, a button pressed, a lock unlocked.</div></div>
+    <label>Cameras</label>
+    <div>${camList.length ? camList.map(c => `<label class="chk"><input type="checkbox" class="gcam" value="${esc(c)}" ${sel.has(c.toLowerCase()) ? "checked" : ""}> ${esc(c)}</label>`).join("")
+      : `<span class="hint">No cameras found.</span>`}
+      <div class="hint">Only reads from the ticked cameras open the gate. None ticked: any camera.</div></div>
+    <label>When</label>
+    <div><label class="chk"><input type="radio" name="ghours" value="any" ${!gate.hours ? "checked" : ""}> Any time</label>
+      <label class="chk"><input type="radio" name="ghours" value="between" ${gate.hours ? "checked" : ""}> Only from</label>
+      ${timePicker("gfrom", from)} to ${timePicker("gto", to)}
+      <div class="hint">For example 5:00 AM to 11:30 PM. A range that passes midnight works too (6:00 PM to 2:00 AM).</div></div>
+    <label>Rules</label>
+    <div><label class="chk"><input type="checkbox" id="gstrict" ${gate.strict ? "checked" : ""}> Only when the full plate (code and number) is read</label><br>
+      <label class="chk"><input type="checkbox" id="gnotify" ${gate.notify !== false ? "checked" : ""}> Send me a message each time the gate opens</label><br>
+      <label class="chk">Don't open again within <select id="gcool">${[[0, "no wait"], [30, "30 seconds"], [60, "1 minute"], [120, "2 minutes"], [300, "5 minutes"], [600, "10 minutes"]]
+        .map(([v, t]) => `<option value="${v}" ${v === (gate.cooldown ?? 60) ? "selected" : ""}>${t}</option>`).join("")}</select></label></div>
+    <div></div><div style="display:flex;gap:8px"><button class="btn primary" id="gsave">Save</button><button class="btn" id="gcancel">Cancel</button></div>
+  </div>`;
+  $("#gfilter").oninput = () => {
+    const q = $("#gfilter").value.toLowerCase();
+    $("#gentity").querySelectorAll("option").forEach(o => { o.hidden = !!o.value && !o.textContent.toLowerCase().includes(q); });
+  };
+  $("#gcancel").onclick = () => { box.innerHTML = ""; };
+  $("#gsave").onclick = async () => {
+    const between = box.querySelector("input[name=ghours]:checked").value === "between";
+    const hours = between ? `${readTime("gfrom")}-${readTime("gto")}` : "";
+    if (between && hours.split("-")[0] === hours.split("-")[1]) { toast("Choose two different times"); return; }
+    try {
+      await post("api/gate/settings", { entity: $("#gentity").value, name: $("#gentity").selectedOptions[0]?.dataset.name || "", cameras: [...box.querySelectorAll(".gcam:checked")].map(c => c.value),
+        hours, strict: $("#gstrict").checked, notify: $("#gnotify").checked, cooldown: +$("#gcool").value });
+      toast("Gate settings saved"); renderMyCars();
+    } catch (e) { toast(e.message); }
+  };
 }
 
 // Visits: every car that came, by day, with arrival, departure and how long it stayed.

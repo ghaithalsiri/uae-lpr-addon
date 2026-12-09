@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.3
+- **Gate settings in the panel** (My cars → **Set up the gate** / **⚙ Gate settings**):
+  pick the gate from your Home Assistant entities by name (gates and garage doors first,
+  with search), tick the cameras from the ones the add-on watches, and choose the hours with
+  12-hour time pickers. The settings are kept in the add-on's data.
+- The `gate_*` add-on options are gone; values set in 0.5.2 are carried over once.
+
 ## 0.5.2
 - **Opens your gate.** Set `gate_entity` (a cover, switch, button, lock, script or
   input_boolean) and tick **🚪 Opens the gate** on your cars in **My cars**: the add-on opens it

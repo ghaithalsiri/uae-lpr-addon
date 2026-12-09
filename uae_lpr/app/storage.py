@@ -41,6 +41,10 @@ CREATE TABLE IF NOT EXISTS known_plates (
     emirate TEXT, code TEXT, number TEXT,
     name TEXT, source TEXT, added REAL
 );
+CREATE TABLE IF NOT EXISTS settings (
+    key TEXT PRIMARY KEY,
+    value TEXT
+);
 CREATE TABLE IF NOT EXISTS aliases (
     raw TEXT PRIMARY KEY,
     emirate TEXT, code TEXT, number TEXT,
@@ -400,6 +404,15 @@ class Storage:
         self._exec("UPDATE known_plates SET make_model=?, colour=?, notes=?, "
                    "body_type=COALESCE(?, body_type) WHERE key=?",
                    (make_model, colour, notes, body_type, key))
+
+    def get_setting(self, key: str, default=None):
+        """A setting saved from the panel (JSON), or ``default``."""
+        rows = self._query("SELECT value FROM settings WHERE key=?", (key,))
+        return json.loads(rows[0]["value"]) if rows else default
+
+    def set_setting(self, key: str, value) -> None:
+        self._exec("INSERT INTO settings (key, value) VALUES (?, ?) "
+                   "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, json.dumps(value)))
 
     def set_open_gate(self, key: str, on: bool) -> bool:
         """Whether this (trusted) plate opens the gate."""

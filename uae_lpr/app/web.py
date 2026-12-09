@@ -192,6 +192,28 @@ def build_app(processor: Processor, run_in_thread) -> web.Application:
             return web.json_response({"enabled": False, "entity": ""})
         return web.json_response({**g.describe(), "cars": len(p.storage.gate_plates())})
 
+    @routes.post("/api/gate/settings")
+    async def gate_settings(req):
+        from .gate import clean_settings
+        g = p.gate
+        if g is None:
+            raise web.HTTPServiceUnavailable(text="Gate not available")
+        try:
+            cfg = clean_settings(await _body(req))
+        except ValueError as e:
+            raise web.HTTPBadRequest(text=str(e)) from e
+        p.storage.set_setting("gate", cfg)
+        g.configure(cfg)
+        log.info("Gate settings saved: %s", cfg)
+        return web.json_response(g.describe())
+
+    @routes.get("/api/ha/gate_entities")
+    async def gate_entities(_):
+        try:
+            return web.json_response(await run_in_thread(p.gate.list_entities))
+        except (RuntimeError, OSError, ValueError) as e:
+            raise web.HTTPBadGateway(text=str(e)) from e
+
     @routes.post("/api/known/gate")
     async def known_gate(req):
         b = await _body(req)
@@ -207,7 +229,7 @@ def build_app(processor: Processor, run_in_thread) -> web.Application:
     async def gate_open(_):
         g = p.gate
         if not (g and g.enabled):
-            raise web.HTTPBadRequest(text="Set gate_entity in the add-on options first")
+            raise web.HTTPBadRequest(text="Choose the gate first: My cars → Gate settings")
         ok = await run_in_thread(g.open)
         g.recent.appendleft({"ts": time.time(), "plate": "", "name": "panel", "camera": "",
                              "status": "opened" if ok else "failed",

@@ -1121,3 +1121,29 @@ async def test_test_image_without_vehicle_model(pipeline, aiohttp_client):
     assert out["plates"][0]["name"] == "My car"
     assert out["car"]["vehicle_colour"] == "red"
     assert not out["car"]["vehicle_model"] and out["car"]["looks_like"] is None
+
+
+async def test_gate_settings_api(pipeline, aiohttp_client):
+    from app.gate import GateOpener
+    from app.web import build_app
+
+    proc, rec, published = pipeline
+    proc.gate = GateOpener("")
+
+    async def run_in_thread(fn, *a):
+        return fn(*a)
+
+    client = await aiohttp_client(build_app(proc, run_in_thread), headers={"X-UAE-LPR": "1"})
+    assert (await (await client.get("/api/gate")).json())["enabled"] is False
+    r = await client.post("/api/gate/settings", json={"entity": "light.porch"})
+    assert r.status == 400 and "can't be opened" in await r.text()
+    r = await client.post("/api/gate/settings", json={
+        "entity": "cover.garage_gate", "cameras": ["driveway"], "hours": "05:00-23:30", "cooldown": 120})
+    g = await r.json()
+    assert g["enabled"] and g["hours"] == "05:00-23:30" and g["cameras"] == ["driveway"]
+    assert proc.storage.get_setting("gate")["entity"] == "cover.garage_gate"  # kept for restarts
+    r = await client.post("/api/known/gate", json={"key": "DXB A 12345", "on": True})
+    assert r.status == 200 and proc.storage.gate_plates() == {"DXB A 12345"}
+    r = await client.post("/api/known/gate", json={"key": "DXB K 31642", "on": True})
+    assert r.status == 400  # not one of your cars
+    assert (await (await client.get("/api/gate")).json())["cars"] == 1

@@ -1,9 +1,13 @@
 """Open a gate for your cars, through Home Assistant.
 
-A publisher like the notifier: for each published read it opens ``gate_entity`` when
+A publisher like the notifier: for each published read it opens the gate entity when
 the read is one of your trusted plates (``known``) switched on for the gate in My cars,
-seen by one of ``gate_cameras``, within ``gate_hours``, and not right after the last
-opening. ``gate_strict`` requires the full plate (code and number) to be read.
+seen by one of the gate cameras, within the gate hours, and not right after the last
+opening. ``strict`` requires the full plate (code and number) to be read.
+
+The gate is set up in the panel (My cars → Gate settings): the entity is chosen from
+Home Assistant's own entities, the cameras from the add-on's cameras. The settings are
+saved in the add-on's database.
 
 The entity's domain decides the action: cover.open_cover, switch/input_boolean/script
 turn_on, button/input_button press, lock.unlock.
@@ -35,6 +39,48 @@ ACTIONS = {
 STRICT_MATCHES = ("exact", "alias")  # the whole plate was read (or a misread you taught)
 
 
+DEFAULTS = {"entity": "", "name": "", "cameras": [], "hours": "", "strict": False, "cooldown": 60,
+            "notify": True}
+
+
+def clean_settings(d: dict) -> dict:
+    """Validated gate settings from the panel; raises ValueError with a readable reason."""
+    out = dict(DEFAULTS)
+    entity = str(d.get("entity") or "").strip()
+    if entity and entity.split(".", 1)[0] not in ACTIONS:
+        raise ValueError(f"{entity} can't be opened: choose a cover, switch, button, lock, "
+                         "script or input_boolean")
+    out["entity"] = entity
+    out["name"] = str(d.get("name") or "").strip()[:80] if entity else ""
+    out["cameras"] = sorted({str(c).strip().removeprefix("camera.") for c in d.get("cameras") or []
+                             if str(c).strip()})
+    hours = str(d.get("hours") or "").strip()
+    if hours and parse_hours(hours) is None:
+        raise ValueError("Hours must look like 05:30-23:00")
+    out["hours"] = hours
+    out["strict"] = bool(d.get("strict"))
+    try:
+        out["cooldown"] = min(max(int(d.get("cooldown", 60)), 0), 3600)
+    except (TypeError, ValueError):
+        raise ValueError("Cooldown must be a number of seconds") from None
+    out["notify"] = bool(d.get("notify", True))
+    return out
+
+
+def settings_from_options(raw: dict) -> dict | None:
+    """Gate settings from the 0.5.2 add-on options (gate_entity …), to carry them over
+    to the panel once. None when they weren't set."""
+    if not str(raw.get("gate_entity") or "").strip():
+        return None
+    try:
+        return clean_settings({"entity": raw.get("gate_entity"), "cameras": raw.get("gate_cameras"),
+                               "hours": raw.get("gate_hours"), "strict": raw.get("gate_strict"),
+                               "cooldown": raw.get("gate_cooldown", 60),
+                               "notify": raw.get("gate_notify", True)})
+    except ValueError:
+        return None
+
+
 def parse_hours(text: str) -> tuple[int, int] | None:
     """'05:30-23:00' -> minutes of the day (start, end); may wrap past midnight.
     Empty or invalid: None (any time)."""
@@ -49,9 +95,8 @@ def parse_hours(text: str) -> tuple[int, int] | None:
             if not (0 <= h <= 24 and 0 <= m < 60):
                 raise ValueError
             mins.append(h * 60 + m)
-        return mins[0], mins[1]
+        return (mins[0], mins[1]) if mins[0] != mins[1] else None
     except ValueError:
-        log.warning("gate_hours %r not understood (use e.g. 05:30-23:00): any time", text)
         return None
 
 
@@ -67,13 +112,8 @@ class GateOpener:
     def __init__(self, entity: str, cameras: list | None = None, hours: str = "",
                  strict: bool = False, cooldown: float = 60, notify: bool = True,
                  api: str | None = None, token: str | None = None, threaded: bool = True) -> None:
-        self.entity = (entity or "").strip()
-        self.cameras = {str(c).strip().lower().removeprefix("camera.") for c in cameras or [] if str(c).strip()}
-        self.hours_text = (hours or "").strip()
-        self.hours = parse_hours(self.hours_text)
-        self.strict = bool(strict)
-        self.cooldown = float(cooldown)
-        self.notify = bool(notify)
+        self.configure({"entity": entity, "cameras": cameras or [], "hours": hours,
+                        "strict": strict, "cooldown": cooldown, "notify": notify})
         self.api = api or "http://supervisor/core/api"
         self.token = token if token is not None else os.environ.get("SUPERVISOR_TOKEN", "")
         self.threaded = threaded
@@ -86,6 +126,52 @@ class GateOpener:
         self._events: set[str] = set()
         self._lock = threading.Lock()
 
+    def configure(self, d: dict) -> None:
+        """Apply settings (from the panel); takes effect for the next car."""
+        self.entity = str(d.get("entity") or "").strip()
+        self.entity_name = str(d.get("name") or "").strip()
+        self.camera_list = [str(c).strip().removeprefix("camera.") for c in d.get("cameras") or []
+                            if str(c).strip()]
+        self.cameras = {c.lower() for c in self.camera_list}
+        self.hours_text = str(d.get("hours") or "").strip()
+        self.hours = parse_hours(self.hours_text)
+        self.strict = bool(d.get("strict"))
+        self.cooldown = float(d.get("cooldown", 60))
+        self.notify = bool(d.get("notify", True))
+
+    def settings(self) -> dict:
+        return {"entity": self.entity, "name": self.entity_name, "cameras": self.camera_list,
+                "hours": self.hours_text if self.hours else "", "strict": self.strict,
+                "cooldown": int(self.cooldown), "notify": self.notify}
+
+    def list_entities(self) -> list[dict]:
+        """Home Assistant entities a gate can be: covers, switches, buttons, locks, scripts,
+        input booleans and input buttons, with their names and states."""
+        if not self.token:
+            raise RuntimeError("No Home Assistant API access (runs only as a Home Assistant add-on)")
+        status, text = self._request("GET", "/states")
+        if status != 200:
+            raise RuntimeError(f"Home Assistant answered {status}: {text[:200]}")
+        states = json.loads(text)
+        if not isinstance(states, list):
+            raise RuntimeError("Home Assistant sent no entity list")
+        out = []
+        for st in states:
+            if not isinstance(st, dict):
+                continue
+            eid = st.get("entity_id", "")
+            domain = eid.split(".", 1)[0]
+            if domain in ACTIONS:
+                attrs = st.get("attributes") or {}
+                out.append({"entity_id": eid, "domain": domain, "state": st.get("state", ""),
+                            "name": attrs.get("friendly_name") or eid,
+                            "device_class": attrs.get("device_class") or ""})
+        # Gates and garage doors first, then by domain and name.
+        gateish = lambda e: e["device_class"] in ("gate", "garage", "door") or any(  # noqa: E731
+            w in (e["name"] + e["entity_id"]).lower() for w in ("gate", "garage", "barrier", "door"))
+        order = list(ACTIONS)
+        return sorted(out, key=lambda e: (not gateish(e), order.index(e["domain"]), e["name"].lower()))
+
     @property
     def domain(self) -> str:
         return self.entity.split(".", 1)[0] if "." in self.entity else ""
@@ -95,9 +181,7 @@ class GateOpener:
         return self.domain in ACTIONS
 
     def describe(self) -> dict:
-        return {"enabled": self.enabled, "entity": self.entity,
-                "cameras": sorted(self.cameras), "hours": self.hours_text if self.hours else "",
-                "strict": self.strict, "cooldown": self.cooldown, "opened": self.opened,
+        return {"enabled": self.enabled, **self.settings(), "opened": self.opened,
                 "last_error": self.last_error, "recent": list(self.recent),
                 "error": "" if self.enabled or not self.entity else
                 f"{self.entity}: use a cover, switch, button, lock, script or input_boolean"}
@@ -118,14 +202,14 @@ class GateOpener:
             return "this car isn't switched on for the gate (My cars)"
         cam = str(result.get("camera", "")).lower()
         if self.cameras and cam not in self.cameras:
-            return f"camera {result.get('camera')} isn't one of gate_cameras"
+            return f"camera {result.get('camera')} isn't a gate camera"
         if self.strict and result.get("match") not in STRICT_MATCHES:
-            return f"only part of the plate was read (match: {result.get('match')}); gate_strict is on"
+            return f"only part of the plate was read (match: {result.get('match')}); full plate only is on"
         now = time.time() if now is None else now
         if not in_hours(self.hours, datetime.fromtimestamp(now)):
-            return f"outside gate_hours {self.hours_text}"
+            return f"outside the gate hours {self.hours_text}"
         if now - self._last_open < self.cooldown:
-            return f"the gate was opened {int(now - self._last_open)} s ago (gate_cooldown)"
+            return f"the gate was opened {int(now - self._last_open)} s ago (cooldown)"
         return None
 
     def __call__(self, result: dict, _jpeg: bytes | None = None) -> None:
@@ -174,7 +258,7 @@ class GateOpener:
     def open(self) -> bool:
         """Open the gate now; True when Home Assistant accepted the call."""
         if not self.enabled:
-            self.last_error = f"gate_entity {self.entity!r} isn't a cover, switch, button, lock or script"
+            self.last_error = f"{self.entity or 'No gate'} isn't set up: choose one in My cars → Gate settings"
             return False
         if not self.token:
             self.last_error = "No Home Assistant API access (runs only as a Home Assistant add-on)"

@@ -95,20 +95,22 @@ def main() -> None:
         log.info("Notifications: %s, for %s", notifier.describe(), which)
     elif settings.waha_url or settings.waha_chat_ids:
         log.warning("WhatsApp (WAHA) needs both waha_url and waha_chat_ids")
-    from .gate import GateOpener
-    gate = GateOpener(settings.gate_entity, settings.gate_cameras, settings.gate_hours,
-                      settings.gate_strict, float(settings.gate_cooldown), settings.gate_notify)
+    from .gate import GateOpener, settings_from_options
+    gate = GateOpener("")
+    saved = storage.get_setting("gate")
+    if saved is None and (old := settings_from_options(settings.raw)):
+        saved = old  # set in the 0.5.2 add-on options: now kept in the panel
+        storage.set_setting("gate", saved)
+        log.info("Gate settings moved from the add-on options to My cars → Gate settings")
+    gate.configure(saved or {})
     gate.allowed = storage.gate_plates
     gate.notifier = notifier
     processor.gate = gate
+    processor.publishers.insert(0, gate)  # first: open the gate before anything else
     if gate.enabled:
-        processor.publishers.insert(0, gate)  # first: open the gate before anything else
         log.info("Gate: %s opens for %d of your cars%s%s", gate.entity, len(gate.allowed()),
-                 f", cameras {', '.join(sorted(gate.cameras))}" if gate.cameras else "",
+                 f", cameras {', '.join(gate.camera_list)}" if gate.cameras else "",
                  f", {gate.hours_text}" if gate.hours else "")
-    elif gate.entity:
-        log.warning("gate_entity %s: use a cover, switch, button, lock, script or input_boolean",
-                    gate.entity)
     bridge = Bridge(settings, processor, resolve_mqtt(settings))
     bridge.start()
 
