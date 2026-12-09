@@ -1135,7 +1135,7 @@ async def test_gate_settings_api(pipeline, aiohttp_client):
 
     client = await aiohttp_client(build_app(proc, run_in_thread), headers={"X-UAE-LPR": "1"})
     assert (await (await client.get("/api/gate")).json())["enabled"] is False
-    r = await client.post("/api/gate/settings", json={"entity": "light.porch"})
+    r = await client.post("/api/gate/settings", json={"entity": "sensor.porch"})
     assert r.status == 400 and "can't be opened" in await r.text()
     r = await client.post("/api/gate/settings", json={
         "entity": "cover.garage_gate", "cameras": ["driveway"], "hours": "05:00-23:30", "cooldown": 120})

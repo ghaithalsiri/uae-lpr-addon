@@ -340,9 +340,11 @@ automation to write. It is set up in the panel, not in the add-on options:
 
 1. Open **My cars** and press **Set up the gate** (later: **⚙ Gate settings**).
 2. **Gate to open**: pick it from your Home Assistant entities. The list shows your covers,
-   switches, buttons, locks, scripts and input booleans by name, gates and garage doors
-   first, with a search box. A cover is opened, a switch, script or input boolean turned on,
-   a button pressed, a lock unlocked.
+   switches, lights, buttons, locks, scripts and input booleans by name, gates and garage
+   doors first, with a search box. A cover is opened, a switch, light, script or input boolean
+   turned on, a button pressed, a lock unlocked. For a switch, light or input boolean that
+   drives a relay like a push button (one press opens the gate), choose **Then turn it off
+   again after** a short time (½–10 seconds).
 3. **Cameras**: tick the camera facing the gate, from the cameras the add-on watches
    (`cameras` in the options). None ticked: any camera.
 4. **When**: *Any time*, or *Only from* … *to* … in 12-hour time (e.g. 5:00 AM to 11:30 PM;

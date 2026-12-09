@@ -10,7 +10,8 @@ Home Assistant's own entities, the cameras from the add-on's cameras. The settin
 saved in the add-on's database.
 
 The entity's domain decides the action: cover.open_cover, switch/input_boolean/script
-turn_on, button/input_button press, lock.unlock.
+turn_on, light turn_on, button/input_button press, lock.unlock. A switch, light or input
+boolean used as a relay can be turned off again after ``pulse`` seconds (a "button press").
 """
 
 from __future__ import annotations
@@ -30,17 +31,19 @@ log = logging.getLogger(__name__)
 ACTIONS = {
     "cover": ("cover", "open_cover"),
     "switch": ("switch", "turn_on"),
+    "light": ("light", "turn_on"),
     "input_boolean": ("input_boolean", "turn_on"),
     "script": ("script", "turn_on"),
     "button": ("button", "press"),
     "input_button": ("input_button", "press"),
     "lock": ("lock", "unlock"),
 }
+PULSE_DOMAINS = ("switch", "light", "input_boolean")  # can be turned off again
 STRICT_MATCHES = ("exact", "alias")  # the whole plate was read (or a misread you taught)
 
 
 DEFAULTS = {"entity": "", "name": "", "cameras": [], "hours": "", "strict": False, "cooldown": 60,
-            "notify": True}
+            "notify": True, "pulse": 0}
 
 
 def clean_settings(d: dict) -> dict:
@@ -48,8 +51,8 @@ def clean_settings(d: dict) -> dict:
     out = dict(DEFAULTS)
     entity = str(d.get("entity") or "").strip()
     if entity and entity.split(".", 1)[0] not in ACTIONS:
-        raise ValueError(f"{entity} can't be opened: choose a cover, switch, button, lock, "
-                         "script or input_boolean")
+        raise ValueError(f"{entity} can't be opened: choose a cover, switch, light, button, "
+                         "lock, script or input_boolean")
     out["entity"] = entity
     out["name"] = str(d.get("name") or "").strip()[:80] if entity else ""
     out["cameras"] = sorted({str(c).strip().removeprefix("camera.") for c in d.get("cameras") or []
@@ -64,6 +67,11 @@ def clean_settings(d: dict) -> dict:
     except (TypeError, ValueError):
         raise ValueError("Cooldown must be a number of seconds") from None
     out["notify"] = bool(d.get("notify", True))
+    try:
+        pulse = float(d.get("pulse") or 0)
+    except (TypeError, ValueError):
+        raise ValueError("Turn-off time must be a number of seconds") from None
+    out["pulse"] = min(max(pulse, 0.0), 60.0) if entity.split(".", 1)[0] in PULSE_DOMAINS else 0
     return out
 
 
@@ -138,11 +146,13 @@ class GateOpener:
         self.strict = bool(d.get("strict"))
         self.cooldown = float(d.get("cooldown", 60))
         self.notify = bool(d.get("notify", True))
+        self.pulse = float(d.get("pulse") or 0) if self.domain in PULSE_DOMAINS else 0.0
 
     def settings(self) -> dict:
         return {"entity": self.entity, "name": self.entity_name, "cameras": self.camera_list,
                 "hours": self.hours_text if self.hours else "", "strict": self.strict,
-                "cooldown": int(self.cooldown), "notify": self.notify}
+                "cooldown": int(self.cooldown), "notify": self.notify,
+                "pulse": int(self.pulse) if self.pulse == int(self.pulse) else self.pulse}
 
     def list_entities(self) -> list[dict]:
         """Home Assistant entities a gate can be: covers, switches, buttons, locks, scripts,
@@ -184,7 +194,7 @@ class GateOpener:
         return {"enabled": self.enabled, **self.settings(), "opened": self.opened,
                 "last_error": self.last_error, "recent": list(self.recent),
                 "error": "" if self.enabled or not self.entity else
-                f"{self.entity}: use a cover, switch, button, lock, script or input_boolean"}
+                f"{self.entity}: use a cover, switch, light, button, lock, script or input_boolean"}
 
     def _note(self, result: dict, status: str, reason: str = "") -> None:
         self.recent.appendleft({"ts": time.time(), "plate": result.get("display", ""),
@@ -255,6 +265,15 @@ class GateOpener:
         except urllib.error.HTTPError as e:
             return e.code, e.read().decode(errors="replace")
 
+    def _release(self, domain: str, entity: str) -> None:
+        try:
+            status, text = self._request("POST", f"/services/{domain}/turn_off", {"entity_id": entity})
+        except (OSError, ValueError) as e:
+            status, text = 0, str(e)
+        if not 200 <= status < 300:
+            self.last_error = f"Turning {entity} off again failed: {status} {text[:160]}"
+            log.warning(self.last_error)
+
     def open(self) -> bool:
         """Open the gate now; True when Home Assistant accepted the call."""
         if not self.enabled:
@@ -272,6 +291,10 @@ class GateOpener:
         if 200 <= status < 300:
             self.opened += 1
             self.last_error = ""
+            if self.pulse:  # a relay: let go of the "button" after a moment
+                t = threading.Timer(self.pulse, self._release, args=(domain, self.entity))
+                t.daemon = True
+                t.start()
             return True
         self.last_error = f"Home Assistant answered {status}: {text[:200]}"
         log.warning("Opening %s failed: %s", self.entity, self.last_error)

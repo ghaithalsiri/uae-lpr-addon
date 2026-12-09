@@ -25,6 +25,7 @@ def ha():
             states = [
                 {"entity_id": "light.porch", "state": "off", "attributes": {"friendly_name": "Porch"}},
                 {"entity_id": "switch.pump", "state": "off", "attributes": {"friendly_name": "Pump"}},
+                {"entity_id": "light.gate_open", "state": "off", "attributes": {"friendly_name": "Gate open"}},
                 {"entity_id": "cover.garage_gate", "state": "closed",
                  "attributes": {"friendly_name": "Garage gate", "device_class": "gate"}},
                 {"entity_id": "button.small_door", "state": "unknown", "attributes": {}}]
@@ -78,7 +79,8 @@ def test_opens_for_your_car(ha):
 
 @pytest.mark.parametrize("entity,path", [
     ("switch.gate", "/api/services/switch/turn_on"), ("button.gate_open", "/api/services/button/press"),
-    ("lock.gate", "/api/services/lock/unlock"), ("script.open_gate", "/api/services/script/turn_on")])
+    ("lock.gate", "/api/services/lock/unlock"), ("script.open_gate", "/api/services/script/turn_on"),
+    ("light.gate_open", "/api/services/light/turn_on")])
 def test_entity_domains(ha, entity, path):
     g, calls = gate(ha, entity)
     assert g.open() and calls[0] == (path, {"entity_id": entity})
@@ -107,8 +109,8 @@ def test_failure_and_bad_entity(ha):
     g, _ = gate(ha, "cover.broken")
     g(read())
     assert g.recent[0]["status"] == "failed" and "500" in g.last_error
-    bad = GateOpener("light.porch")
-    assert not bad.enabled and "light.porch" in bad.describe()["error"] and not bad.open()
+    bad = GateOpener("sensor.porch")
+    assert not bad.enabled and "sensor.porch" in bad.describe()["error"] and not bad.open()
     assert not GateOpener("").enabled
 
 
@@ -127,7 +129,8 @@ def test_tells_you_when_it_opened(ha):
 def test_entities_from_home_assistant(ha):
     g, _ = gate(ha)
     ents = g.list_entities()
-    assert [e["entity_id"] for e in ents] == ["cover.garage_gate", "button.small_door", "switch.pump"]
+    assert [e["entity_id"] for e in ents] == [  # gates first, then by kind
+        "cover.garage_gate", "light.gate_open", "button.small_door", "switch.pump", "light.porch"]
     assert ents[0]["name"] == "Garage gate" and ents[0]["state"] == "closed"
     with pytest.raises(RuntimeError):
         GateOpener("", token="").list_entities()
@@ -137,8 +140,8 @@ def test_settings():
     cfg = clean_settings({"entity": "cover.garage_gate", "cameras": ["camera.Driveway", " "],
                           "hours": "05:00-23:30", "strict": 1, "cooldown": "120"})
     assert cfg == {"entity": "cover.garage_gate", "name": "", "cameras": ["Driveway"], "hours": "05:00-23:30",
-                   "strict": True, "cooldown": 120, "notify": True}
-    for bad in ({"entity": "light.porch"}, {"hours": "25:00-26:00"}, {"cooldown": "soon"}):
+                   "strict": True, "cooldown": 120, "notify": True, "pulse": 0}
+    for bad in ({"entity": "sensor.porch"}, {"hours": "25:00-26:00"}, {"cooldown": "soon"}):
         with pytest.raises(ValueError):
             clean_settings(bad)
     assert clean_settings({})["entity"] == ""
@@ -153,3 +156,19 @@ def test_old_options_carried_over():
     cfg = settings_from_options({"gate_entity": "switch.gate", "gate_cameras": ["driveway"],
                                  "gate_hours": "06:00-22:00", "gate_cooldown": 30})
     assert cfg["entity"] == "switch.gate" and cfg["cameras"] == ["driveway"] and cfg["cooldown"] == 30
+
+
+def test_light_relay_turned_off_again(ha):
+    import time
+    url, calls = ha
+    g = GateOpener("", api=url, token="t", threaded=False)
+    g.configure(clean_settings({"entity": "light.gate_open", "pulse": 0.2}))
+    assert g.settings()["pulse"] == 0.2
+    assert g.open()
+    assert calls == [("/api/services/light/turn_on", {"entity_id": "light.gate_open"})]
+    time.sleep(0.5)
+    assert calls[1] == ("/api/services/light/turn_off", {"entity_id": "light.gate_open"})
+    # covers and buttons need no turning off: the setting is dropped
+    assert clean_settings({"entity": "cover.garage_gate", "pulse": 2})["pulse"] == 0
+    with pytest.raises(ValueError):
+        clean_settings({"entity": "light.gate_open", "pulse": "soon"})

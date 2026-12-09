@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.4
+- **Lights as gates:** a light (e.g. a relay exposed as `light.gate_open`) can be the gate;
+  it is turned on to open.
+- **Turn it off again after…** (Gate settings): for a switch, light or input boolean that
+  drives a relay like a push button, the add-on turns it off again after ½ to 10 seconds.
+
 ## 0.5.3
 - **Gate settings in the panel** (My cars → **Set up the gate** / **⚙ Gate settings**):
   pick the gate from your Home Assistant entities by name (gates and garage doors first,

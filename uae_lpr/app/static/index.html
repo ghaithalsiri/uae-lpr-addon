@@ -423,7 +423,7 @@ async function renderMyCars() {
       <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
         <span>🚪 <b>${esc(gate.name || "Gate")}</b> <code>${esc(gate.entity)}</code> opens for <b>${gate.cars}</b> of your cars
         · ${gate.cameras.length ? esc(gate.cameras.join(", ")) : "any camera"}
-        · ${gate.hours ? hours12(gate.hours) : "any time"}${gate.strict ? " · full plate only" : ""} · ${gate.opened} opened</span>
+        · ${gate.hours ? hours12(gate.hours) : "any time"}${gate.pulse ? ` · off again after ${gate.pulse} s` : ""}${gate.strict ? " · full plate only" : ""} · ${gate.opened} opened</span>
         <button class="btn" id="gopen">Open gate now</button><button class="btn" id="gset">⚙ Gate settings</button></div>
       ${gate.last_error ? `<div class="hint" style="color:#c62828">${esc(gate.last_error)}</div>` : ""}
       ${gate.recent.length ? `<details class="hint"><summary>Last cars at the gate</summary>${gate.recent.map(x =>
@@ -545,7 +545,7 @@ async function gateSettings(gate) {
   const list = Array.isArray(ents) ? ents : [];
   if (gate.entity && !list.some(e => e.entity_id === gate.entity))
     list.unshift({ entity_id: gate.entity, name: gate.entity, domain: gate.entity.split(".")[0], state: "not found" });
-  const KIND = { cover: "Covers (gates, garage doors)", switch: "Switches", button: "Buttons", lock: "Locks",
+  const KIND = { cover: "Covers (gates, garage doors)", switch: "Switches", light: "Lights (relays)", button: "Buttons", lock: "Locks",
                  script: "Scripts", input_boolean: "Input booleans", input_button: "Input buttons" };
   const groups = Object.keys(KIND).filter(d => list.some(e => e.domain === d));
   const [from, to] = (gate.hours || "05:00-23:00").split("-");
@@ -561,7 +561,11 @@ async function gateSettings(gate) {
         ${groups.map(d => `<optgroup label="${KIND[d]}">${list.filter(e => e.domain === d).map(e =>
           `<option value="${esc(e.entity_id)}" data-name="${esc(e.name)}" ${e.entity_id === gate.entity ? "selected" : ""}>${esc(e.name)} · ${esc(e.entity_id)}${e.state ? " (" + esc(e.state) + ")" : ""}</option>`).join("")}</optgroup>`).join("")}
       </select>
-      <div class="hint">A cover is opened, a switch, script or input boolean turned on, a button pressed, a lock unlocked.</div></div>
+      <div class="hint">A cover is opened, a switch, light, script or input boolean turned on, a button pressed, a lock unlocked.</div>
+      <div id="gpulsebox" style="margin-top:6px"><label class="chk">Then turn it off again after <select id="gpulse">${
+        [[0, "never (leave it on)"], [0.5, "½ second"], [1, "1 second"], [2, "2 seconds"], [3, "3 seconds"], [5, "5 seconds"], [10, "10 seconds"]]
+        .map(([v, t]) => `<option value="${v}" ${v === (gate.pulse || 0) ? "selected" : ""}>${t}</option>`).join("")}</select></label>
+        <div class="hint">For a relay that works like a button (one press opens the gate), pick a short time.</div></div></div>
     <label>Cameras</label>
     <div>${camList.length ? camList.map(c => `<label class="chk"><input type="checkbox" class="gcam" value="${esc(c)}" ${sel.has(c.toLowerCase()) ? "checked" : ""}> ${esc(c)}</label>`).join("")
       : `<span class="hint">No cameras found.</span>`}
@@ -582,6 +586,8 @@ async function gateSettings(gate) {
     const q = $("#gfilter").value.toLowerCase();
     $("#gentity").querySelectorAll("option").forEach(o => { o.hidden = !!o.value && !o.textContent.toLowerCase().includes(q); });
   };
+  const pulseFor = () => { $("#gpulsebox").hidden = !["switch", "light", "input_boolean"].includes(($("#gentity").value || "").split(".")[0]); };
+  $("#gentity").onchange = pulseFor; pulseFor();
   $("#gcancel").onclick = () => { box.innerHTML = ""; };
   $("#gsave").onclick = async () => {
     const between = box.querySelector("input[name=ghours]:checked").value === "between";
@@ -589,7 +595,8 @@ async function gateSettings(gate) {
     if (between && hours.split("-")[0] === hours.split("-")[1]) { toast("Choose two different times"); return; }
     try {
       await post("api/gate/settings", { entity: $("#gentity").value, name: $("#gentity").selectedOptions[0]?.dataset.name || "", cameras: [...box.querySelectorAll(".gcam:checked")].map(c => c.value),
-        hours, strict: $("#gstrict").checked, notify: $("#gnotify").checked, cooldown: +$("#gcool").value });
+        hours, strict: $("#gstrict").checked, notify: $("#gnotify").checked, cooldown: +$("#gcool").value,
+        pulse: $("#gpulsebox").hidden ? 0 : +$("#gpulse").value });
       toast("Gate settings saved"); renderMyCars();
     } catch (e) { toast(e.message); }
   };
