@@ -182,6 +182,12 @@ class Processor:
         if frames:
             # One vehicle per Frigate event: keep the most confident plate in the box.
             best = max(frames, key=lambda f: f.ocr_confidence)
+            if car is not None and self.vehicle_model is not None and \
+                    self.knowledge.number_is_ambiguous(normalize(best.raw_text)):
+                # Only the number was read and several of your cars have it: their
+                # look decides, so it is needed before this read can be published.
+                self._analyse_vehicle(st, car)
+                car = None
             st.voter.add(best)
             self._maybe_publish(st, final=False)
         if car is not None and self.vehicle_model is not None:
@@ -373,8 +379,9 @@ class Processor:
         result = self.resolve(vote, crop_frame.features, st.voter.frames, st.appearance)
         confident = vote.score >= float(self.s.min_confidence) or vote.match is not None
         # Early publish keeps gate automations fast: a known plate on the first
-        # frame, or three frames that agree.
-        ready = final or vote.match is not None or vote.frames >= 3
+        # frame (also one of your cars told apart by its look), or three frames that agree.
+        ready = final or vote.match is not None or vote.frames >= 3 or (
+            result["known"] and result["match"] == "appearance")
         if not ready:
             return
         if not final and not confident:

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.7
+- **Your cars told apart by their look are published at once:** when only the number is
+  read and two of your cars share it, a read decided by the car's look used to wait for three
+  pictures or for the car to leave. It is now published on the first picture, so the gate
+  opens and Home Assistant hears about it seconds sooner.
+- For such reads the car's look is worked out before the read is published (other reads
+  still publish first and add the look a moment later).
+
 ## 0.5.6
 - **Cars are read much sooner:** until a new car's plate is read, the add-on takes a picture
   from Frigate every `min_frame_interval` instead of waiting for Frigate's next MQTT update.

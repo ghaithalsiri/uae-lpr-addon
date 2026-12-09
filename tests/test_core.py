@@ -1222,3 +1222,16 @@ def test_widen_box():
     assert widen_box(None, False) is None
     assert widen_box((100, 100, 200, 200), False) == (70, 70, 230, 230)
     assert widen_box((100, 100, 140, 110), True) == (0, 50, 260, 140)  # the car around a plate
+
+
+def test_number_only_read_of_two_cars_is_decided_by_look_on_the_first_frame(pipeline):
+    proc, rec, published = pipeline
+    _with_vehicle_model(proc)
+    proc.knowledge.add_known(KnownPlate(Plate("B", "12345", "DXB"), "Car 2", "user"))
+    vm = FakeVehicleModel()
+    for i in range(3):
+        proc.gallery.add("DXB A 12345", vm.analyse(_car((238, 238, 240 - i)))[2])
+        proc.gallery.add("DXB B 12345", vm.analyse(_car((30, 30, 200 + i)))[2])
+    rec.queue = [("12345", 0.95)]
+    proc.add_image("ev-1f", "gate", "car", _car((30, 30, 200)), (0, 0, 200, 120))
+    assert published and (published[0]["name"], published[0]["match"]) == ("Car 2", "appearance")
