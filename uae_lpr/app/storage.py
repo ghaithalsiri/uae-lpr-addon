@@ -207,7 +207,7 @@ class Storage:
             return None
         return cv2.imdecode(np.frombuffer(path.read_bytes(), np.uint8), cv2.IMREAD_COLOR)
 
-    def backfill_vehicle_colours(self, measure, limit: int = 5000) -> int:
+    def backfill_vehicle_colours(self, measure, limit: int = 5000, busy=lambda: False) -> int:
         """Measure the car colour of reads saved before colours were measured.
 
         ``measure`` takes a BGR picture and returns a colour name or None. Reads
@@ -220,6 +220,8 @@ class Storage:
             colour = measure(img) if img is not None else None
             self.update_read(r["id"], vehicle_colour=colour or "")
             done += bool(colour)
+            while busy():  # a car is being read: it comes first
+                time.sleep(1)
         return done
 
     def reads_without_appearance(self, limit: int = 2000) -> list[dict]:

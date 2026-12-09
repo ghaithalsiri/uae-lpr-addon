@@ -168,6 +168,7 @@ class Processor:
                   [f.raw_text for f in frames], (time.perf_counter() - t0) * 1000)
         # Keep a picture of the car even when no plate is found in this frame: it is
         # shown in the UI and HA when only Frigate's LPR text reads the plate.
+        car = None
         if st.vehicle_jpeg is None and roi is not None:
             x1, y1, x2, y2 = [int(v) for v in roi]
             if roi_is_plate:  # Frigate's plate box: widen it to show the car around it
@@ -177,16 +178,30 @@ class Processor:
             if crop.size:
                 st.vehicle_jpeg = encode_jpeg(crop, 80, max_width=640)
                 st.vehicle_colour = vehicle_colour(crop)
-                if self.vehicle_model is not None:
-                    st.body_type, st.body_confidence, st.appearance = self.vehicle_model.analyse(crop)
-                    log.debug("event %s body=%s (%.2f), vehicle model %.0f ms", event_id,
-                              st.body_type, st.body_confidence, self.vehicle_model.ms)
-        if not frames:
-            return
-        # One vehicle per Frigate event: keep the most confident plate in the box.
-        best = max(frames, key=lambda f: f.ocr_confidence)
-        st.voter.add(best)
-        self._maybe_publish(st, final=False)
+                car = crop
+        if frames:
+            # One vehicle per Frigate event: keep the most confident plate in the box.
+            best = max(frames, key=lambda f: f.ocr_confidence)
+            st.voter.add(best)
+            self._maybe_publish(st, final=False)
+        if car is not None and self.vehicle_model is not None:
+            # After the plate is published, so the gate and Home Assistant don't wait
+            # for the body type and look (the next frames and the final read use them).
+            self._analyse_vehicle(st, car)
+
+    def _analyse_vehicle(self, st: EventState, car: np.ndarray) -> None:
+        st.body_type, st.body_confidence, st.appearance = self.vehicle_model.analyse(car)
+        log.debug("event %s body=%s (%.2f), vehicle model %.0f ms", st.event_id,
+                  st.body_type, st.body_confidence, self.vehicle_model.ms)
+        if st.read_id is not None:  # already saved: add what the model saw
+            self.storage.update_read(st.read_id, body_type=st.body_type,
+                                     appearance=to_blob(st.appearance))
+        if self.notifier is not None and st.body_type:
+            self.notifier.update(st.event_id, body_type=st.body_type)
+
+    def busy(self) -> bool:
+        """A car is being read now: background jobs wait so it gets the CPU."""
+        return bool(self.events)
 
     def end_event(self, event_id: str, ended: float | None = None, swept: bool = False) -> None:
         """The car left (Frigate ended the event at ``ended``), or the event went quiet
@@ -401,8 +416,9 @@ class Processor:
         if should_publish and st.published_key != result["key"]:
             result["revised"] = st.published_key is not None
             st.published_key = result["key"]
-            log.info("%s [%s] %s conf=%.2f frames=%d match=%s%s", st.camera, st.event_id,
-                     result["display"], result["confidence"], result["frames"], result["match"],
+            log.info("%s [%s] %s conf=%.2f frames=%d match=%s, %.1f s after the car was seen%s",
+                     st.camera, st.event_id, result["display"], result["confidence"],
+                     result["frames"], result["match"], time.time() - st.started,
                      " (revised)" if result["revised"] else "")
             for pub in self.publishers:
                 try:
@@ -535,6 +551,8 @@ class Processor:
                 learned += 1
             if pause:
                 time.sleep(pause)
+            while self.busy():  # a car is in view: it comes first
+                time.sleep(1)
         return learned
 
     def learning_summary(self) -> dict:

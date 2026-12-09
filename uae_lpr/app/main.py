@@ -44,17 +44,6 @@ def main() -> None:
     log.info("Loaded %d known plates, %d learned aliases, %d emirate samples",
              len(knowledge.known), len(knowledge.aliases), sum(classifier.counts().values()))
 
-    def backfill():
-        from .vehicle import vehicle_colour
-        try:
-            n = storage.backfill_vehicle_colours(vehicle_colour)
-            if n:
-                log.info("Measured the car colour of %d older reads", n)
-        except Exception:  # noqa: BLE001
-            log.exception("Measuring the colour of older reads failed")
-
-    threading.Thread(target=backfill, name="colour-backfill", daemon=True).start()
-
     recognizer = Recognizer(
         settings.ocr_model, settings.detector_model, float(settings.detector_threshold),
         str(settings.custom_model_dir) if settings.custom_model else None,
@@ -66,6 +55,17 @@ def main() -> None:
         if vehicle_model.available:
             log.info("Body type and car appearance: on (CPU, once per car)")
     processor = Processor(settings, storage, knowledge, classifier, recognizer, vehicle_model)
+
+    def backfill():
+        from .vehicle import vehicle_colour
+        try:
+            n = storage.backfill_vehicle_colours(vehicle_colour, busy=processor.busy)
+            if n:
+                log.info("Measured the car colour of %d older reads", n)
+        except Exception:  # noqa: BLE001
+            log.exception("Measuring the colour of older reads failed")
+
+    threading.Thread(target=backfill, name="colour-backfill", daemon=True).start()
     if processor.vehicle_model is not None:
         def backfill_appearance():
             try:

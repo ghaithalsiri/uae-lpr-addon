@@ -127,7 +127,7 @@ your two cars' names, never trust a stranger's car.
 | `default_emirate` | – | e.g. `DXB` if most cars you see are from Dubai |
 | `inference_device` | `auto` | `auto`, `intel_gpu`, `openvino_cpu` or `cpu`; falls back automatically |
 | `ocr_model` | `cct-s-v2-global-model` | `cct-xs-…` is roughly 3× faster (Raspberry Pi) and less accurate |
-| `vehicle_model` | `true` | Body type and car appearance: a small model runs once per car on the CPU (about 10–20 ms). Turn off on very slow machines |
+| `vehicle_model` | `true` | Body type and car appearance: a small model runs once per car on the CPU (about 10–40 ms, after the plate is published, so it never delays the gate). Turn off on very slow machines |
 | `keep_days` | `30` | Unverified reads older than this are deleted. Verified reads, and the newest 30 exact reads of each plate (they teach your cars' look), are kept |
 | `picture_days` | `0` | Delete saved pictures older than this (0: keep them as long as the read). See [Storage and pictures](#storage-and-pictures) |
 | `notify_entity` | – | A notify entity or service to message for each car, e.g. `notify.waha_me` (WhatsApp) or `notify.mobile_app_phone`. Empty: no notifications. See [Notifications](#notifications) |

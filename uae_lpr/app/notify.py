@@ -106,7 +106,7 @@ class Notifier:
     and per plate within ``cooldown`` seconds (a parked car doesn't repeat)."""
 
     def __init__(self, target: str, notify_for: str = "others", cooldown_min: float = 10,
-                 api: str | None = None, token: str | None = None, settle: float = 4,
+                 api: str | None = None, token: str | None = None, settle: float = 2.5,
                  waha_url: str = "", waha_api_key: str = "", waha_session: str = "default",
                  waha_chat_ids: list | None = None) -> None:
         self.target = (target or "").strip()
@@ -159,7 +159,7 @@ class Notifier:
     def __call__(self, result: dict, _jpeg: bytes | None = None) -> None:
         """Publisher hook. A read made while the car is still moving can be revised, so
         it is held for ``settle`` seconds and the latest read of the event is sent; the
-        final read of an event is sent at once."""
+        final read of an event, and your own car read in full, are sent at once."""
         if not self.enabled:
             return
         ev = result.get("event_id", "")
@@ -168,12 +168,20 @@ class Notifier:
                 return  # one message per car visit
             first = ev not in self._pending
             self._pending[ev] = dict(result, _jpeg=_jpeg)
-        if result.get("final"):
-            self._flush(ev)
+        if result.get("final") or (result.get("known") and result.get("match") in ("exact", "alias")):
+            self._flush(ev)  # final, or your car read in full: nothing left to revise
         elif first:
             t = threading.Timer(self.settle, self._flush, args=(ev,))
             t.daemon = True
             t.start()
+
+    def update(self, ev: str, **fields) -> None:
+        """Add what was learned after a read was published (the body type) to its
+        message, if it is still waiting to be sent."""
+        with self._lock:
+            if ev in self._pending:
+                pending = self._pending[ev]
+                pending.update({k: v for k, v in fields.items() if not pending.get(k)})
 
     def _flush(self, ev: str) -> None:
         now = time.time()

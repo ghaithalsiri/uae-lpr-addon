@@ -213,3 +213,20 @@ def test_decisions_are_recorded(ha):
     assert "notify_for is others" in n.recent[2]["reason"]
     assert "cooldown" in n.recent[0]["reason"] and "unsure" in n.recent[1]["reason"]
     assert "⚠️ Unsure read" in posts(calls)[0][2]["message"]
+
+
+def test_your_car_read_in_full_is_sent_at_once(ha):
+    url, calls, _ = ha
+    n = Notifier("notify.waha_me", "all", 0, api=url, token="tok", settle=5)
+    n(read(final=False, known=True, name="My car", match="exact"))
+    time.sleep(0.5)
+    assert len(posts(calls)) == 1  # no settle wait for a full read of your car
+
+
+def test_body_type_added_while_waiting(ha):
+    url, calls, _ = ha
+    n = Notifier("notify.waha_me", "all", 0, api=url, token="tok", settle=0.3)
+    n(read(final=False))
+    n.update("e1", body_type="SUV")
+    time.sleep(0.8)
+    assert "SUV" in str(posts(calls))

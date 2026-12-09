@@ -1036,8 +1036,9 @@ async def test_body_type_you_set_wins(pipeline, aiohttp_client):
     _with_vehicle_model(proc)
     rec.queue = [("A12345", 0.95)]
     proc.add_image("ev-w", "gate", "car", _car((238, 238, 240)), (0, 0, 200, 120))
+    assert published[-1]["body_type"] is None  # published first: the gate doesn't wait
+    assert proc.storage.list_reads()[0]["body_type"] == "SUV"  # then detected and saved
     proc.end_event("ev-w")
-    assert published[-1]["body_type"] == "SUV"  # detected
 
     async def run_in_thread(fn, *a):
         return fn(*a)
@@ -1147,3 +1148,13 @@ async def test_gate_settings_api(pipeline, aiohttp_client):
     r = await client.post("/api/known/gate", json={"key": "DXB K 31642", "on": True})
     assert r.status == 400  # not one of your cars
     assert (await (await client.get("/api/gate")).json())["cars"] == 1
+
+
+def test_background_jobs_wait_while_a_car_is_read(pipeline):
+    proc, rec, _ = pipeline
+    assert not proc.busy()
+    rec.queue = [None]
+    proc.add_image("ev-b", "gate", "car", _car((238, 238, 240)), (0, 0, 200, 120))
+    assert proc.busy()
+    proc.end_event("ev-b")
+    assert not proc.busy()

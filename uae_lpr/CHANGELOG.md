@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.5
+- **Faster to the gate and Home Assistant:** the car's body type and look are worked out
+  after the plate is published instead of before it, so the first read of a car isn't held
+  up by the vehicle model (it fills in the body type a moment later).
+- **WhatsApp message for your own cars at once:** a full read of one of your cars (exact or
+  a learned misread) is sent without the settle wait; other reads wait 2.5 s (was 4 s) in
+  case the read is revised while the car is still moving.
+- **Background jobs give way:** measuring colours and looks of older reads after a restart
+  pauses while a car is being read.
+- The log shows how long each read took: `… s after the car was seen`.
+
 ## 0.5.4
 - **Lights as gates:** a light (e.g. a relay exposed as `light.gate_open`) can be the gate;
   it is turned on to open.
