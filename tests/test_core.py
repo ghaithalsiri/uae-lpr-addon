@@ -294,6 +294,55 @@ def test_my_cars_last_visit(pipeline):
     assert car["last_camera"] == "gate" and car["last_departed"] == published[0]["timestamp"] + 60
 
 
+def test_clear_pictures_and_delete_reads(pipeline):
+    proc, rec, published = pipeline
+    st = proc.storage
+    for i, text in enumerate(["A12345", "K31642", "B61473"]):  # my car, then two others
+        rec.queue = [(text, 0.8)]
+        proc.add_image(f"ev{i}", "gate", "car", IMG, (100, 100, 500, 400))
+        proc.end_event(f"ev{i}")
+    mine, verified, other = (r["read_id"] for r in published)
+    proc.correct(verified, Plate("K", "31642", "DXB"))
+    (st.crop_dir / "999_vehicle.jpg").write_bytes(b"orphan")
+    u = st.storage_usage()
+    assert (u["plate_pictures"], u["car_pictures"], u["reads"], u["verified_reads"]) == (3, 4, 3, 1)
+
+    assert st.clear_pictures(30)["files"] == 0  # nothing that old
+    res = st.clear_pictures(0)
+    left = sorted(f.name for f in st.crop_dir.glob("*.jpg"))
+    assert left == [f"{mine}_vehicle.jpg", f"{verified}_plate.jpg"]  # my car's latest, training data
+    assert res["files"] == 5
+    rows = {r["id"]: r for r in st.list_reads(limit=10)}
+    assert (rows[other]["has_crop"], rows[other]["has_vehicle"]) == (0, 0)
+    assert rows[verified]["has_crop"] == 1 and rows[mine]["has_vehicle"] == 1
+    st.clear_pictures(0, keep_verified=False, keep_my_cars=False)
+    assert list(st.crop_dir.glob("*.jpg")) == []
+
+    # kept: the verified read, and my car's exact read (its look is learned from it)
+    assert st.delete_reads(0)["reads"] == 1
+    assert sorted(r["id"] for r in st.list_reads(limit=10)) == sorted([mine, verified])
+    assert st.delete_reads(0, include_verified=True)["reads"] == 2
+    assert st.storage_usage()["reads"] == 0
+
+
+def test_purge_keeps_newest_exact_reads_of_each_plate(pipeline):
+    proc, rec, published = pipeline
+    st = proc.storage
+    st.LOOK_SAMPLES = 2
+    for i in range(4):
+        rec.queue = [("A12345", 0.8)]
+        proc.add_image(f"m{i}", "gate", "car", IMG)
+        proc.end_event(f"m{i}")
+    rec.queue = [("K31642", 0.8)]
+    proc.add_image("o", "gate", "car", IMG)
+    proc.end_event("o")
+    ids = [r["read_id"] for r in published]
+    for n, rid in enumerate(ids):
+        st.update_read(rid, ts=1000.0 + n)  # all long ago, in this order
+    assert st.purge(30) == 3  # the two oldest reads of my car, and the other car
+    assert sorted(r["id"] for r in st.list_reads(limit=10)) == ids[2:4]
+
+
 class FakeNotifier:
     enabled = True
 

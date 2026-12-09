@@ -41,6 +41,7 @@ DEFAULTS: dict = {
     "waha_chat_ids": [],
     "known_plates": [],
     "keep_days": 30,
+    "picture_days": 0,
     "mqtt_host": "",
     "mqtt_port": 1883,
     "mqtt_username": "",

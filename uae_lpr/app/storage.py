@@ -236,17 +236,128 @@ class Storage:
         self._exec("DELETE FROM reads WHERE id=?", (read_id,))
         return True
 
+    LOOK_SAMPLES = 30  # newest exact reads of each plate kept: the look of your cars
+
+    def _learning_ids(self) -> set[int]:
+        """Unverified reads still learned from at each start: the newest exact (or alias)
+        reads of each plate, which teach the look of your cars and the emirate designs."""
+        return {r["id"] for r in self._query(
+            "SELECT id FROM (SELECT id, ROW_NUMBER() OVER (PARTITION BY emirate, code, number "
+            "ORDER BY ts DESC) AS rn FROM reads WHERE status='auto' "
+            "AND match_via IN ('exact','alias')) WHERE rn<=?", (self.LOOK_SAMPLES,))}
+
     def purge(self, keep_days: int) -> int:
-        """Delete old unverified reads (verified ones are training data)."""
+        """Delete old unverified reads (verified ones are training data; the newest exact
+        reads of each plate are still learned from)."""
         cutoff = time.time() - keep_days * 86400
-        rows = self._query(
-            "SELECT id FROM reads WHERE ts<? AND status IN ('auto','rejected')", (cutoff,)
-        )
-        for r in rows:
+        keep = self._learning_ids()
+        ids = [r["id"] for r in self._query(
+            "SELECT id FROM reads WHERE ts<? AND status IN ('auto','rejected')", (cutoff,))
+            if r["id"] not in keep]
+        for rid in ids:
             for kind in ("plate", "vehicle"):
-                self.crop_path(r["id"], kind).unlink(missing_ok=True)
-        self._exec("DELETE FROM reads WHERE ts<? AND status IN ('auto','rejected')", (cutoff,))
-        return len(rows)
+                self.crop_path(rid, kind).unlink(missing_ok=True)
+        with self._lock:
+            self._db.executemany("DELETE FROM reads WHERE id=?", [(i,) for i in ids])
+            self._db.commit()
+        return len(ids)
+
+    # ------------------------------------------------------------ storage
+    VERIFIED = ("confirmed", "corrected")
+
+    def _file_size(self, path: Path) -> int:
+        try:
+            return path.stat().st_size
+        except OSError:
+            return 0
+
+    def storage_usage(self) -> dict:
+        """Disk used by saved pictures and the database, for the Storage panel."""
+        plates = cars = size = 0
+        for f in self.crop_dir.glob("*.jpg"):
+            size += self._file_size(f)
+            if f.stem.endswith("_vehicle"):
+                cars += 1
+            else:
+                plates += 1
+        db = sum(self._file_size(self.data_dir / n) for n in
+                 ("uae_lpr.db", "uae_lpr.db-wal", "uae_lpr.db-shm"))
+        row = self._query("SELECT COUNT(*) n, MIN(ts) oldest, "
+                          "SUM(status IN ('confirmed','corrected')) verified FROM reads")[0]
+        return {"plate_pictures": plates, "car_pictures": cars, "picture_bytes": size,
+                "database_bytes": db, "reads": row["n"], "verified_reads": row["verified"] or 0,
+                "oldest_read": row["oldest"]}
+
+    def _my_cars_latest_pictures(self) -> set[int]:
+        return {r["last_picture"] for r in self.list_known()
+                if r["last_picture"] and r["source"] in ("config", "user")}
+
+    def clear_pictures(self, older_than_days: float = 0, keep_verified: bool = True,
+                       keep_my_cars: bool = True) -> dict:
+        """Delete saved pictures; the reads and everything learned from them stay.
+
+        ``older_than_days`` 0 means all. ``keep_verified`` keeps the plate pictures of
+        reads you confirmed or corrected (the OCR training dataset); ``keep_my_cars`` keeps
+        the latest picture of each of your cars (shown in My cars)."""
+        sql = "SELECT id, status, has_crop, has_vehicle FROM reads WHERE (has_crop=1 OR has_vehicle=1)"
+        args: tuple = ()
+        if older_than_days:
+            sql += " AND ts<?"
+            args = (time.time() - float(older_than_days) * 86400,)
+        keep_cars = self._my_cars_latest_pictures() if keep_my_cars else set()
+        files = size = 0
+        plate_ids, car_ids = [], []
+        for r in self._query(sql, args):
+            if r["has_crop"] and not (keep_verified and r["status"] in self.VERIFIED):
+                plate_ids.append(r["id"])
+            if r["has_vehicle"] and r["id"] not in keep_cars:
+                car_ids.append(r["id"])
+        for ids, kind in ((plate_ids, "plate"), (car_ids, "vehicle")):
+            for rid in ids:
+                path = self.crop_path(rid, kind)
+                n = self._file_size(path)
+                if path.exists():
+                    path.unlink(missing_ok=True)
+                    files += 1
+                    size += n
+        with self._lock:
+            self._db.executemany("UPDATE reads SET has_crop=0 WHERE id=?", [(i,) for i in plate_ids])
+            self._db.executemany("UPDATE reads SET has_vehicle=0 WHERE id=?", [(i,) for i in car_ids])
+            self._db.commit()
+        if not older_than_days:  # pictures left behind by reads deleted long ago
+            have = {r["id"] for r in self._query("SELECT id FROM reads")}
+            for f in self.crop_dir.glob("*.jpg"):
+                rid = f.stem.split("_")[0]
+                if not (rid.isdigit() and int(rid) in have):
+                    size += self._file_size(f)
+                    f.unlink(missing_ok=True)
+                    files += 1
+        return {"files": files, "bytes": size}
+
+    def delete_reads(self, older_than_days: float = 0, include_verified: bool = False) -> dict:
+        """Delete reads and their pictures. Reads the add-on learns from at each start
+        (verified reads, and the newest exact reads of each plate) are kept unless asked."""
+        sql, args = "SELECT id FROM reads WHERE 1=1", []
+        if older_than_days:
+            sql += " AND ts<?"
+            args.append(time.time() - float(older_than_days) * 86400)
+        if not include_verified:
+            sql += " AND status NOT IN ('confirmed','corrected')"
+        keep = set() if include_verified else self._learning_ids()
+        ids = [r["id"] for r in self._query(sql, tuple(args)) if r["id"] not in keep]
+        size = 0
+        for rid in ids:
+            for kind in ("plate", "vehicle"):
+                path = self.crop_path(rid, kind)
+                size += self._file_size(path)
+                path.unlink(missing_ok=True)
+        with self._lock:
+            self._db.executemany("DELETE FROM reads WHERE id=?", [(i,) for i in ids])
+            self._db.commit()
+            if ids:  # give the space back to the disk
+                self._db.execute("VACUUM")
+                self._db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        return {"reads": len(ids), "bytes": size}
 
     def stats(self) -> dict:
         by_status = {r["status"]: r["n"] for r in self._query(

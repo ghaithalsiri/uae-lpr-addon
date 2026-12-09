@@ -301,6 +301,12 @@ class Bridge:
                     removed = self.p.storage.purge(int(self.s.keep_days))
                     if removed:
                         log.info("Purged %d old unverified reads", removed)
+                    days = int(self.s.raw.get("picture_days") or 0)
+                    if days:
+                        done = self.p.storage.clear_pictures(days)
+                        if done["files"]:
+                            log.info("Deleted %d pictures older than %d days (%.1f MB)",
+                                     done["files"], days, done["bytes"] / 1e6)
             except Exception:  # noqa: BLE001
                 log.exception("Sweeper failed")
 

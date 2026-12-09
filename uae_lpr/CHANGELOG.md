@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.1
+- **Storage and pictures** (Learning tab): how many plate and car pictures are saved and the
+  space they and the database use. **Clear saved pictures** older than 7, 30, 90 days or all,
+  keeping the reads and everything learned (by default it keeps the plate pictures of verified
+  reads, which the training dataset needs, and the latest picture of each of your cars).
+  **Delete reads** older than 7, 30, 90 days or all, keeping the reads the add-on learns from
+  unless asked.
+- New option `picture_days`: clear pictures older than this automatically.
+- Fix: the `keep_days` clean-up no longer deletes the newest exact reads of your cars, so the
+  look of your cars isn't forgotten after a restart.
+
 ## 0.5.0
 - **My cars tab:** each of your trusted cars as a card with its latest picture, plate, name,
   make and model, colour, body type, notes, last visit and number of visits, and whether its

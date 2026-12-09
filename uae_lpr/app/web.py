@@ -185,6 +185,27 @@ def build_app(processor: Processor, run_in_thread) -> web.Application:
             raise web.HTTPBadGateway(text=n.last_error or "Not sent")
         return web.json_response({"ok": True})
 
+    @routes.get("/api/storage")
+    async def storage_usage(_):
+        return web.json_response(await run_in_thread(p.storage.storage_usage))
+
+    @routes.post("/api/storage/clear_pictures")
+    async def clear_pictures(req):
+        b = await _body(req)
+        res = await run_in_thread(lambda: p.storage.clear_pictures(
+            max(0.0, float(b.get("days") or 0)), bool(b.get("keep_verified", True)),
+            bool(b.get("keep_my_cars", True))))
+        log.info("Deleted %d pictures (%.1f MB) from the panel", res["files"], res["bytes"] / 1e6)
+        return web.json_response(res)
+
+    @routes.post("/api/storage/delete_reads")
+    async def delete_reads(req):
+        b = await _body(req)
+        res = await run_in_thread(lambda: p.storage.delete_reads(
+            max(0.0, float(b.get("days") or 0)), bool(b.get("include_verified", False))))
+        log.info("Deleted %d reads (%.1f MB of pictures) from the panel", res["reads"], res["bytes"] / 1e6)
+        return web.json_response(res)
+
     @routes.get("/api/body_types")
     async def body_types(_):
         return web.json_response(BODY_TYPES if p.vehicle_model is not None else [])

@@ -80,6 +80,9 @@ configuration:
   keep_days:
     name: Keep unverified reads (days)
     description: Verified reads are kept forever, as training data.
+  picture_days:
+    name: Keep pictures (days)
+    description: Delete saved plate and car pictures older than this; the reads and everything learned stay. 0 keeps them as long as the read. Plate pictures of verified reads (training data) and the latest picture of each of your cars are always kept. You can also clear pictures in the Learning tab.
   mqtt_host:
     name: MQTT host (optional)
     description: Leave empty to use the Mosquitto add-on automatically.

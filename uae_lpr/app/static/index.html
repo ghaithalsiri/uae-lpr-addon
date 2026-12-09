@@ -576,7 +576,62 @@ async function renderLearning() {
     <p class="hint">After a few hundred verified reads, download the dataset and fine-tune a custom OCR model with
     <code>tools/train_uae_ocr.py</code> on a PC (a GPU helps). Then copy the resulting <code>.onnx</code> and <code>.yaml</code> to
     <code>/share/uae_lpr/models/</code> and enable <code>custom_model</code> in the add-on options.</p>
-    <a class="btn" href="api/dataset.zip" style="text-decoration:none;display:inline-block">⬇ Download training dataset</a>`;
+    <a class="btn" href="api/dataset.zip" style="text-decoration:none;display:inline-block">⬇ Download training dataset</a>
+    <h3 id="storage">Storage and pictures</h3>
+    <div id="storagebox"><p class="hint">Measuring…</p></div>`;
+  renderStorage();
+}
+
+const mb = (b) => b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.round(b / 1e3)} KB`;
+const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+const AGES = [["7", "older than 7 days"], ["30", "older than 30 days"], ["90", "older than 90 days"], ["0", "all"]];
+async function renderStorage() {
+  const box = $("#storagebox");
+  if (!box) return;
+  const u = await api("api/storage");
+  const ages = (id) => `<select id="${id}">${AGES.map(([v, t]) => `<option value="${v}">${t}</option>`).join("")}</select>`;
+  box.innerHTML = `
+    <p><b>${plural(u.plate_pictures + u.car_pictures, "picture")}</b> (${u.plate_pictures} plate, ${u.car_pictures} car) use
+      <b>${mb(u.picture_bytes)}</b>; the database of ${plural(u.reads, "read")} (${u.verified_reads} verified) uses <b>${mb(u.database_bytes)}</b>.
+      ${u.oldest_read ? `Oldest read: ${new Date(u.oldest_read * 1000).toLocaleDateString()}.` : ""}</p>
+    <div class="card" style="margin-bottom:12px">
+      <b>Clear saved pictures</b>
+      <p class="hint" style="margin:0">Deletes the plate and car pictures taken from Frigate. The reads stay, with their plate,
+      times and details, and nothing the add-on learned is lost; those reads just show no picture.</p>
+      <div class="toolbar" style="margin:0">${ages("pdays")}
+        <label><input type="checkbox" id="pkeepv" checked> keep plate pictures of reads you verified (training dataset)</label>
+        <label><input type="checkbox" id="pkeepm" checked> keep the latest picture of each of your cars</label>
+        <button class="btn danger" id="pclear">🗑 Clear pictures</button></div>
+    </div>
+    <div class="card">
+      <b>Delete reads</b>
+      <p class="hint" style="margin:0">Deletes reads and their pictures from History and Visits. Unverified reads are already
+      deleted after <code>keep_days</code>. Misreads and character confusions you taught stay, and so
+      do the reads the add-on learns from unless you tick the box.</p>
+      <div class="toolbar" style="margin:0">${ages("rdays")}
+        <label title="Verified reads, and the newest reads of each of your cars, teach the emirate designs and your cars' look at each start">
+          <input type="checkbox" id="rverified"> also delete the reads the add-on learns from (verified reads and your cars' latest reads)</label>
+        <button class="btn danger" id="rdel">🗑 Delete reads</button></div>
+    </div>
+    <p class="hint">To clear old pictures automatically, set <code>picture_days</code> in the add-on options.</p>`;
+  const label = (id) => $(`#${id}`).selectedOptions[0].textContent;
+  $("#pclear").onclick = async () => {
+    const days = $("#pdays").value;
+    if (!confirm(`Delete ${days === "0" ? "all" : "the"} saved pictures${days === "0" ? "" : " " + label("pdays")}? This can't be undone.`)) return;
+    try {
+      const r = await post("api/storage/clear_pictures", { days: +days, keep_verified: $("#pkeepv").checked, keep_my_cars: $("#pkeepm").checked });
+      toast(`Deleted ${plural(r.files, "picture")} (${mb(r.bytes)})`); renderStorage();
+    } catch (e) { toast(e.message); }
+  };
+  $("#rdel").onclick = async () => {
+    const days = $("#rdays").value, all = $("#rverified").checked;
+    const what = `${all ? "" : "unverified "}reads${days === "0" ? "" : " " + label("rdays")}`;
+    if (!confirm(`Delete ${days === "0" ? "all " : ""}${what}, with their pictures?${all ? " After a restart the add-on forgets the emirate samples and your cars' look learned from them." : ""} This can't be undone.`)) return;
+    try {
+      const r = await post("api/storage/delete_reads", { days: +days, include_verified: all });
+      toast(`Deleted ${plural(r.reads, "read")} (${mb(r.bytes)} of pictures)`); renderStorage();
+    } catch (e) { toast(e.message); }
+  };
 }
 
 // The car in a test picture: colour, body type, and which of your cars it looks like.

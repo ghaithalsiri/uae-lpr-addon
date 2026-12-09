@@ -128,6 +128,8 @@ your two cars' names, never trust a stranger's car.
 | `inference_device` | `auto` | `auto`, `intel_gpu`, `openvino_cpu` or `cpu`; falls back automatically |
 | `ocr_model` | `cct-s-v2-global-model` | `cct-xs-…` is roughly 3× faster (Raspberry Pi) and less accurate |
 | `vehicle_model` | `true` | Body type and car appearance: a small model runs once per car on the CPU (about 10–20 ms). Turn off on very slow machines |
+| `keep_days` | `30` | Unverified reads older than this are deleted. Verified reads, and the newest 30 exact reads of each plate (they teach your cars' look), are kept |
+| `picture_days` | `0` | Delete saved pictures older than this (0: keep them as long as the read). See [Storage and pictures](#storage-and-pictures) |
 | `notify_entity` | – | A notify entity or service to message for each car, e.g. `notify.waha_me` (WhatsApp) or `notify.mobile_app_phone`. Empty: no notifications. See [Notifications](#notifications) |
 | `notify_for` | `others` | `others` (every car except your trusted plates), `all`, `mine` or `new` (plates seen for the first time) |
 | `notify_cooldown` | `10` | Minutes before the same plate is notified again |
@@ -330,6 +332,27 @@ so it works in the Home Assistant app away from home too. Tick *show Frigate's b
 see what Frigate is tracking. If the stream can't stay open, it switches to one picture a
 second; after 15 minutes it stops, so a forgotten page doesn't keep streaming. Leaving the
 tab or the app stops it straight away.
+
+## Storage and pictures
+
+The add-on saves two pictures for each read, taken from Frigate: the plate and the car. They
+are in the add-on's own storage (`/data/crops`, included in Home Assistant backups), next to
+the database of reads. The **Learning** tab's **Storage and pictures** section shows how many
+pictures there are and how much space they and the database use, and has two actions:
+
+* **Clear saved pictures** (older than 7, 30 or 90 days, or all). The reads stay with their
+  plate, times and details, and nothing learned is lost: emirate designs, misreads and your
+  cars' look are kept as data, not pictures. By default it keeps the plate pictures of reads
+  you verified (the **training dataset** download needs them) and the latest picture of each
+  of your cars (shown in **My cars**); untick to delete those too.
+* **Delete reads** (older than 7, 30 or 90 days, or all), with their pictures, from History
+  and Visits. Reads the add-on learns from at each start are kept unless you tick the box:
+  verified reads (emirate designs) and the newest exact reads of each of your cars (their
+  look). Misreads and character confusions you taught are never deleted.
+
+Both ask before deleting and can't be undone. To clear old pictures automatically, set
+`picture_days` (e.g. `14`); it runs every 6 hours with the same defaults. Unverified reads
+are already deleted after `keep_days`.
 
 ## Security
 

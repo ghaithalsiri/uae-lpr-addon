@@ -34,6 +34,8 @@ cameras and returns the emirate, the category code and the number (`Dubai A 1234
 * **Notifications** to WhatsApp **with the car's picture** (WAHA), the Home Assistant app or
   any notify entity: one message per car with the plate, name, make and model, and whether it
   was seen before; for every car, only cars that aren't yours, only yours, or only new plates.
+* **Your storage, your choice.** See how much space pictures and reads use, clear saved
+  pictures or delete old reads from the panel, or clear old pictures automatically.
 * **Optional training tool** for a UAE-specific OCR model that also predicts the emirate.
 
 ## Supported plates
@@ -56,7 +58,7 @@ The panel draws each read in its emirate's design, with its logo: Dubai's DUBAI 
 red logo, Sharjah's name, Ajman's flag and red AJMAN, Umm Al Quwain's blue logo, Fujairah's
 calligraphy, and Ras Al Khaimah's stacked calligraphy on a white plate.
 
-![Plate designs](docs/images/emirates.png?v=0.5.0)
+![Plate designs](docs/images/emirates.png?v=0.5.1)
 
 Your registered plates always keep the emirate you gave them. Night (infrared) pictures have no
 colour, so the red marks only help in daylight. Set `default_emirate` for plates with no other
@@ -74,52 +76,59 @@ The panel has eight tabs:
 | **Visits** | Every car that came, day by day, with arrival, departure and how long it stayed |
 | **My cars** | Your own cars: picture, details, last visit; edit, add or remove |
 | **Plates** | Every plate, yours (trusted) and learned |
-| **Learning** | Accuracy, notifications (with **Send test**), what the add-on has learned |
+| **Learning** | Accuracy, notifications (with **Send test**), what the add-on has learned, storage and clearing pictures |
 | **Test image** | Upload a picture to see what the add-on reads, without Frigate |
 
 **Review.** Confirm, fix, reject or delete each read. Every answer teaches the recogniser. Each
 read shows the car's model, colour and body type, and when it arrived and left (`Arrived 8:30 → left 9:18 (48 min)`).
 
-![Review tab](docs/images/review.png?v=0.5.0)
+![Review tab](docs/images/review.png?v=0.5.1)
 
 **Fixing a read.** Set the emirate, code and number, make it one of your cars (trusted), and
 add the car's make and model, colour and notes, straight from Review or History.
 
-![Fixing a read](docs/images/review_fix.png?v=0.5.0)
+![Fixing a read](docs/images/review_fix.png?v=0.5.1)
 
 **Live.** Watch a camera live, with the last plate read on it underneath.
 
-![Live tab](docs/images/live.png?v=0.5.0)
+![Live tab](docs/images/live.png?v=0.5.1)
 
 **Visits.** Every car that came, day by day: when it arrived, when it left and how long it stayed.
 Tick *only my cars* for your own cars' comings and goings; click a row to open the read.
 
-![Visits tab](docs/images/visits.png?v=0.5.0)
+![Visits tab](docs/images/visits.png?v=0.5.1)
 
 **My cars.** Your own (trusted) cars as cards: the latest picture of each, its name, make and
 model, colour, body type and notes, its last visit, how often it came, and whether its look
 is learned yet. **✎ Edit** changes the name and details in place; **＋ Add a car** registers a
 new one; **Remove** stops trusting it.
 
-![My cars tab](docs/images/mycars.png?v=0.5.0)
+![My cars tab](docs/images/mycars.png?v=0.5.1)
 
 **Search.** Find reads by plate, name, car model, colour, body type or notes, and filter by car
 colour, body type and emirate (Review and History).
 
-![Searching History](docs/images/search.png?v=0.5.0)
+![Searching History](docs/images/search.png?v=0.5.1)
 
 **Plates.** Trusted plates (yours, used for gates) and learned plates (used only to correct
 spelling). **Seen** shows how often each plate came and when it was last seen. **✎ Edit** a
 plate to set its name, make and model, colour and notes; they show on every read of that plate
 and are sent to Home Assistant.
 
-![Plates tab](docs/images/plates.png?v=0.5.0)
+![Plates tab](docs/images/plates.png?v=0.5.1)
 
 **Learning.** Accuracy over time, where notifications go (with a **Send test** button), the inference device, **your cars by their look** (how many
 pictures of each car the appearance model has learned, and which are recognised), the plate design and sample count of each
 emirate, learned character confusions, and the training dataset download.
 
-![Learning tab](docs/images/learning.png?v=0.5.0)
+![Learning tab](docs/images/learning.png?v=0.5.1)
+
+**Storage and pictures** (in Learning). How many pictures are saved and how much space they
+and the database use. Clear saved pictures (older than 7, 30, 90 days, or all) without losing
+the reads or anything learned, or delete old reads. `picture_days` clears old pictures
+automatically.
+
+![Storage and pictures](docs/images/storage.png?v=0.5.1)
 
 **Notifications.** One message per car on WhatsApp with the car's picture (through your WAHA
 add-on), or as text to the Home Assistant app or any notify entity: the plate, camera and
@@ -128,12 +137,12 @@ was seen before. Choose every car, only cars that aren't yours, only yours, or o
 A read the add-on isn't sure of is sent too, marked *⚠️ Unsure read*. In the **Learning** tab,
 **Last cars and what was sent** shows each car and why it was or wasn't sent.
 
-![Notification](docs/images/notification.png?v=0.5.0)
+![Notification](docs/images/notification.png?v=0.5.1)
 
 **Test image.** Upload a car picture to see what the add-on finds, without Frigate: the plate, the
 car's colour and body type, which of your cars it looks like, and its make and model. Nothing is saved.
 
-![Test image tab](docs/images/test_image.png?v=0.5.0)
+![Test image tab](docs/images/test_image.png?v=0.5.1)
 
 <sub>Screenshots and plate drawings use made-up plate numbers; the car photo is a sample image with its
 plate replaced and the cars around it blurred. The logos are simplified drawings,
@@ -162,7 +171,7 @@ Use the **official Add-on Store** (not HACS: HACS is for integrations, not add-o
 4. Start the add-on and open the **Log**. A healthy start looks like this:
 
    ```
-   UAE Plate Recognition 0.5.0
+   UAE Plate Recognition 0.5.1
    Loaded 2 known plates, 0 learned aliases, 0 emirate samples
    Running models on: openvino-cpu+gpu
    Body type and car appearance: on (CPU, once per car)
