@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.2
+- **Opens your gate.** Set `gate_entity` (a cover, switch, button, lock, script or
+  input_boolean) and tick **🚪 Opens the gate** on your cars in **My cars**: the add-on opens it
+  as soon as one of them is read. Only trusted cars that were really read; `gate_cameras`,
+  `gate_hours`, `gate_strict` (full plate only) and `gate_cooldown` limit it further, and
+  `gate_notify` sends a message each time. My cars shows the gate, **Open gate now**, and the
+  last cars at the gate with the reason when it didn't open.
+- Each read now carries `known_key`: which of your plates it is, even when only the number
+  was read.
+
 ## 0.5.1
 - **Storage and pictures** (Learning tab): how many plate and car pictures are saved and the
   space they and the database use. **Clear saved pictures** older than 7, 30, 90 days or all,

@@ -343,6 +343,31 @@ def test_purge_keeps_newest_exact_reads_of_each_plate(pipeline):
     assert sorted(r["id"] for r in st.list_reads(limit=10)) == ids[2:4]
 
 
+def test_gate_from_reads(pipeline):
+    from app.gate import GateOpener
+    proc, rec, published = pipeline
+    opened = []
+    g = GateOpener("cover.garage_gate", threaded=False, token="t")
+    g.open = lambda: opened.append(1) or True
+    g.allowed = proc.storage.gate_plates
+    proc.publishers.insert(0, g)
+    rec.queue = [("A12345", 0.8)]
+    proc.add_image("g1", "gate", "car", IMG)
+    assert opened == [] and "switched on" in g.recent[0]["reason"]  # not ticked yet
+    assert proc.storage.set_open_gate("DXB A 12345", True)
+    g.cooldown = 0
+    rec.queue = [("A12345", 0.8)]
+    proc.add_image("g2", "gate", "car", IMG)
+    assert opened == [1] and published[-1]["known_key"] == "DXB A 12345"
+    rec.queue = [("12345", 0.8)]  # number only, code not read: still your car
+    proc.add_image("g3", "gate", "car", IMG)
+    assert published[-1]["match"] == "number" and published[-1]["known_key"] == "DXB A 12345"
+    assert opened == [1, 1]
+    rec.queue = [("A12346", 0.8)]  # one character off: never
+    proc.add_image("g4", "gate", "car", IMG)
+    assert opened == [1, 1]
+
+
 class FakeNotifier:
     enabled = True
 

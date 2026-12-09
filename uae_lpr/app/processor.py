@@ -64,6 +64,7 @@ class Processor:
         self.vehicle_model = vehicle_model if vehicle_model and vehicle_model.available else None
         self.gallery = AppearanceGallery()
         self.notifier = None  # set by main when notifications are configured
+        self.gate = None  # set by main when a gate is configured
         for r in storage.appearance_samples():
             self.gallery.add(Plate(r["code"] or "", r["number"] or "", r["emirate"] or UNKNOWN).key,
                              from_blob(r["appearance"]))
@@ -313,6 +314,8 @@ class Processor:
             "match": via,
             "match_distance": round(vote.match.distance, 2) if vote.match else None,
             "known": trusted,
+            # Which of your plates it is (the read may lack the code): for gates.
+            "known_key": known.plate.key if trusted and known is not None else None,
             "seen_before": known is not None or bool(possible),
             # Information only, never used for `known`: which of your cars this looks like.
             "looks_like": looks_like,

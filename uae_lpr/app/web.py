@@ -185,6 +185,37 @@ def build_app(processor: Processor, run_in_thread) -> web.Application:
             raise web.HTTPBadGateway(text=n.last_error or "Not sent")
         return web.json_response({"ok": True})
 
+    @routes.get("/api/gate")
+    async def gate_status(_):
+        g = p.gate
+        if g is None:
+            return web.json_response({"enabled": False, "entity": ""})
+        return web.json_response({**g.describe(), "cars": len(p.storage.gate_plates())})
+
+    @routes.post("/api/known/gate")
+    async def known_gate(req):
+        b = await _body(req)
+        key = str(b.get("key", ""))
+        kp = p.knowledge.known.get(key)
+        if kp is None or kp.source not in ("config", "user"):
+            raise web.HTTPBadRequest(text="Only your trusted cars can open the gate")
+        p.storage.set_open_gate(key, bool(b.get("on")))
+        log.info("%s %s the gate", kp.name or key, "opens" if b.get("on") else "no longer opens")
+        return web.json_response({"ok": True})
+
+    @routes.post("/api/gate/open")
+    async def gate_open(_):
+        g = p.gate
+        if not (g and g.enabled):
+            raise web.HTTPBadRequest(text="Set gate_entity in the add-on options first")
+        ok = await run_in_thread(g.open)
+        g.recent.appendleft({"ts": time.time(), "plate": "", "name": "panel", "camera": "",
+                             "status": "opened" if ok else "failed",
+                             "reason": "opened from the panel" if ok else g.last_error[:160]})
+        if not ok:
+            raise web.HTTPBadGateway(text=g.last_error)
+        return web.json_response({"ok": True})
+
     @routes.get("/api/storage")
     async def storage_usage(_):
         return web.json_response(await run_in_thread(p.storage.storage_usage))

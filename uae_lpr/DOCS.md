@@ -130,6 +130,12 @@ your two cars' names, never trust a stranger's car.
 | `vehicle_model` | `true` | Body type and car appearance: a small model runs once per car on the CPU (about 10–20 ms). Turn off on very slow machines |
 | `keep_days` | `30` | Unverified reads older than this are deleted. Verified reads, and the newest 30 exact reads of each plate (they teach your cars' look), are kept |
 | `picture_days` | `0` | Delete saved pictures older than this (0: keep them as long as the read). See [Storage and pictures](#storage-and-pictures) |
+| `gate_entity` | – | A gate to open for your cars, e.g. `cover.garage_gate` (or a switch, button, lock, script or input_boolean). See [Opening a gate](#opening-a-gate) |
+| `gate_cameras` | – | Only reads from these cameras open it, e.g. `driveway`. Empty: any camera |
+| `gate_hours` | – | Only between these times, e.g. `05:00-23:00` (may pass midnight). Empty: any time |
+| `gate_strict` | `false` | Only when the full plate (code and number) was read |
+| `gate_cooldown` | `60` | Seconds before the gate is opened again |
+| `gate_notify` | `true` | Send a notification each time the gate is opened |
 | `notify_entity` | – | A notify entity or service to message for each car, e.g. `notify.waha_me` (WhatsApp) or `notify.mobile_app_phone`. Empty: no notifications. See [Notifications](#notifications) |
 | `notify_for` | `others` | `others` (every car except your trusted plates), `all`, `mine` or `new` (plates seen for the first time) |
 | `notify_cooldown` | `10` | Minutes before the same plate is notified again |
@@ -332,6 +338,38 @@ so it works in the Home Assistant app away from home too. Tick *show Frigate's b
 see what Frigate is tracking. If the stream can't stay open, it switches to one picture a
 second; after 15 minutes it stops, so a forgotten page doesn't keep streaming. Leaving the
 tab or the app stops it straight away.
+
+## Opening a gate
+
+The add-on can open a gate, garage door or barrier for your cars by itself, with no
+automation to write:
+
+1. Set `gate_entity` to the gate's entity, e.g. `cover.garage_gate`. A cover is opened, a
+   switch, script or input_boolean turned on, a button pressed, a lock unlocked.
+2. Set `gate_cameras` to the camera facing the gate (e.g. `driveway`), and optionally
+   `gate_hours` (`05:00-23:00`) and `gate_strict`.
+3. In **My cars**, tick **🚪 Opens the gate** on each car that may open it. Cars are off
+   until you tick them.
+
+The gate opens only when **all** of these hold:
+
+* the read is one of your trusted cars (`known: true`): the plate was really read, never a
+  near miss (`A 12346` doesn't open it for `A 12345`);
+* that car is ticked in My cars;
+* the camera is one of `gate_cameras` (if set), and it is within `gate_hours` (if set);
+* with `gate_strict`, the code and number were both read (without it, the exact number
+  alone also opens it when only one of your cars has that number, or the car's look decided
+  between two of your cars);
+* it wasn't opened in the last `gate_cooldown` seconds, and only once per car visit.
+
+It opens as soon as the plate is read, before anything else is sent. With `gate_notify`, you
+get a message (WhatsApp or your notify entity) each time it opens. **My cars** shows the gate,
+an **Open gate now** button, and **Last cars at the gate**: each of your cars and whether the
+gate opened, or why not. The log has the same lines (`Gate opened`, `Gate not opened`).
+
+A plate can be copied, so use this for a driveway or garage gate, not as the only lock on a
+house door. The `event.uae_lpr_plate` entity is still there for your own automations
+(see `examples/automations.yaml`).
 
 ## Storage and pictures
 

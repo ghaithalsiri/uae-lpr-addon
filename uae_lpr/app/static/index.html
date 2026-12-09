@@ -409,8 +409,21 @@ async function renderKnown() {
 
 // My cars: your trusted plates as cards, with the car's picture, details and last visit.
 async function renderMyCars() {
-  const rows = (await api("api/known")).filter(r => r.trusted);
+  const [all, gate] = await Promise.all([api("api/known"), api("api/gate").catch(() => ({ enabled: false }))]);
+  const rows = all.filter(r => r.trusted);
   const v = $("#view");
+  const status = (x) => `<b style="color:${x.status === "opened" ? "#2e7d32" : x.status === "failed" ? "#c62828" : "#6b7280"}">${esc(x.status)}</b>`;
+  const gateBox = gate.enabled ? `<div class="card" style="margin-bottom:14px">
+      <div class="row" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+        <span>🚪 <b>Gate</b> <code>${esc(gate.entity)}</code> opens for <b>${gate.cars}</b> of your cars
+        ${gate.cameras.length ? ` · cameras ${esc(gate.cameras.join(", "))}` : " · any camera"}
+        ${gate.hours ? ` · ${esc(gate.hours)}` : " · any time"}${gate.strict ? " · full plate only" : ""} · ${gate.opened} opened</span>
+        <button class="btn" id="gopen">Open gate now</button></div>
+      ${gate.last_error ? `<div class="hint" style="color:#c62828">${esc(gate.last_error)}</div>` : ""}
+      ${gate.recent.length ? `<details class="hint"><summary>Last cars at the gate</summary>${gate.recent.map(x =>
+        `<div>${new Date(x.ts * 1000).toLocaleTimeString()} · ${esc(x.name || x.plate || x.camera)}${x.plate && x.name ? " (" + esc(x.plate) + ")" : ""} · ${status(x)}${x.reason ? " · " + esc(x.reason) : ""}</div>`).join("")}</details>` : ""}
+      <div class="hint">Tick <b>🚪 Opens the gate</b> on each car below that may open it.</div></div>`
+    : `<p class="hint">🚪 To open a gate for your cars, set <code>gate_entity</code> (e.g. <code>cover.garage_gate</code>) in the add-on options${gate.error ? `: <span style="color:#c62828">${esc(gate.error)}</span>` : ""}.</p>`;
   const look = (n) => !BODY.length ? "" : n >= 2
     ? `<span class="chip ok" title="${n} pictures learned: told apart by its look">recognised by look</span>`
     : `<span class="chip" title="The look is learned from reads of this car you confirm, or that read the full plate">learning its look (${n}/2)</span>`;
@@ -420,6 +433,7 @@ async function renderMyCars() {
     <p class="hint">Your cars are the plates you trust: they publish <code>known: true</code> for gates and
     alerts, are never doubted on a near miss, and their look is learned. Edit a car's name and details here;
     they show on every read of it, in notifications and in Home Assistant.</p>
+    ${gateBox}
     <details class="card addcar" style="margin-bottom:14px"><summary><b>＋ Add a car</b></summary>
       <div class="toolbar" style="margin:10px 0 0">
         <select id="kem">${emirateOptions("DXB")}</select>
@@ -439,10 +453,22 @@ async function renderMyCars() {
       ${r.notes ? `<div>📝 ${esc(r.notes)}</div>` : ""}
       <div class="row">${last(r)}</div>
       <div class="row"><a href="#" data-visits="${esc(r.code + r.number)}">${r.visits || 0} visit${r.visits === 1 ? "" : "s"}</a>${look(r.look_samples || 0)}</div>
+      ${gate.enabled ? `<label class="row" title="When this car is read, open ${esc(gate.entity)}"><input type="checkbox" data-gate="${esc(r.key)}" ${r.open_gate ? "checked" : ""}> 🚪 Opens the gate</label>` : ""}
       <div class="row"><button class="btn primary" data-edit="${i}">✎ Edit</button>
         <button class="btn danger" data-key="${esc(r.key)}" data-name="${esc(r.name || r.display)}">Remove</button></div>
     </div>`).join("") || `<div class="empty">No cars yet: add one above, or tick <b>My car (trusted)</b> when you fix a read.</div>`}</div>
     <datalist id="colourlist">${COLOURS.map(c => `<option value="${c}">`).join("")}</datalist>`;
+  if ($("#gopen")) $("#gopen").onclick = async () => {
+    if (!confirm(`Open ${gate.entity} now?`)) return;
+    try { await post("api/gate/open"); toast("Gate opened"); } catch (e) { toast(e.message); }
+    renderMyCars();
+  };
+  v.querySelectorAll("input[data-gate]").forEach(cb => cb.onchange = async () => {
+    try {
+      await post("api/known/gate", { key: cb.dataset.gate, on: cb.checked });
+      toast(cb.checked ? "This car now opens the gate" : "This car no longer opens the gate"); renderMyCars();
+    } catch (e) { cb.checked = !cb.checked; toast(e.message); }
+  });
   $("#kadd").onclick = async () => {
     try {
       const res = await post("api/known", { emirate: $("#kem").value, code: $("#kcode").value, number: $("#knum").value, name: $("#kname").value });

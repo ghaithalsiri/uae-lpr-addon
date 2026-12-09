@@ -95,6 +95,20 @@ def main() -> None:
         log.info("Notifications: %s, for %s", notifier.describe(), which)
     elif settings.waha_url or settings.waha_chat_ids:
         log.warning("WhatsApp (WAHA) needs both waha_url and waha_chat_ids")
+    from .gate import GateOpener
+    gate = GateOpener(settings.gate_entity, settings.gate_cameras, settings.gate_hours,
+                      settings.gate_strict, float(settings.gate_cooldown), settings.gate_notify)
+    gate.allowed = storage.gate_plates
+    gate.notifier = notifier
+    processor.gate = gate
+    if gate.enabled:
+        processor.publishers.insert(0, gate)  # first: open the gate before anything else
+        log.info("Gate: %s opens for %d of your cars%s%s", gate.entity, len(gate.allowed()),
+                 f", cameras {', '.join(sorted(gate.cameras))}" if gate.cameras else "",
+                 f", {gate.hours_text}" if gate.hours else "")
+    elif gate.entity:
+        log.warning("gate_entity %s: use a cover, switch, button, lock, script or input_boolean",
+                    gate.entity)
     bridge = Bridge(settings, processor, resolve_mqtt(settings))
     bridge.start()
 

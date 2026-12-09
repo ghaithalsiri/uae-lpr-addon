@@ -71,7 +71,8 @@ class Storage:
     ADDED_COLUMNS = {
         "reads": {"vehicle_colour": "TEXT", "body_type": "TEXT", "appearance": "BLOB",
                   "departed": "REAL", "looks_like": "TEXT", "looks_score": "REAL"},
-        "known_plates": {"make_model": "TEXT", "colour": "TEXT", "notes": "TEXT", "body_type": "TEXT"},
+        "known_plates": {"make_model": "TEXT", "colour": "TEXT", "notes": "TEXT", "body_type": "TEXT",
+                         "open_gate": "INTEGER DEFAULT 0"},
     }
 
     def _migrate(self) -> None:
@@ -399,6 +400,16 @@ class Storage:
         self._exec("UPDATE known_plates SET make_model=?, colour=?, notes=?, "
                    "body_type=COALESCE(?, body_type) WHERE key=?",
                    (make_model, colour, notes, body_type, key))
+
+    def set_open_gate(self, key: str, on: bool) -> bool:
+        """Whether this (trusted) plate opens the gate."""
+        return self._exec("UPDATE known_plates SET open_gate=? WHERE key=?",
+                          (int(bool(on)), key)).rowcount > 0
+
+    def gate_plates(self) -> set[str]:
+        """Your trusted plates allowed to open the gate."""
+        return {r["key"] for r in self._query(
+            "SELECT key FROM known_plates WHERE open_gate=1 AND source IN ('config','user')")}
 
     def delete_known(self, key: str) -> None:
         self._exec("DELETE FROM known_plates WHERE key=?", (key,))
