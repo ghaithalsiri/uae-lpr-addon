@@ -16,7 +16,8 @@ cameras and returns the emirate, the category code and the number (`Dubai A 1234
 * **Safe for gates.** `known: true` is only set for plates you registered, and only when the
   plate was really read. It is never set on a near miss, and never when two of your plates
   share a number and the code wasn't read (`A 12345` / `B 12345` → "My car (A) or Car 2 (B)"),
-  unless the car clearly looks like one of them.
+  unless the car clearly looks like one of them. The built-in gate opening follows the same
+  rule.
 * **Home Assistant entities** (`sensor`, `image`, `event`) through MQTT discovery, and the
   result is written back to Frigate (sub label and recognised plate).
 * **Review UI** in the HA sidebar (Ingress): confirm, fix, reject or delete reads, see every
@@ -189,6 +190,7 @@ Use the **official Add-on Store** (not HACS: HACS is for integrations, not add-o
    Running models on: openvino-cpu+gpu
    Body type and car appearance: on (CPU, once per car)
    Notifications: WhatsApp (WAHA) with picture to 1 chat, for every car except yours
+   Gate: cover.garage_gate opens for 2 of your cars, cameras driveway, 05:00-23:30
    Frigate reachable at http://ccab4aaf-frigate:5000. Frigate cameras: backyard, front_gate
    front_gate: OK, receiving pictures (1920x1080)
    ```
@@ -213,7 +215,10 @@ Requirements: Frigate with MQTT enabled, and the Mosquitto broker add-on (detect
 automatically).
 
 **Other ways to run it:** copy the `uae_lpr` folder to `/addons/` for a local add-on, or use
-`docker-compose.yml` for Home Assistant Container (no Supervisor).
+`docker-compose.yml` for Home Assistant Container (no Supervisor). Without the Supervisor there
+is no Home Assistant API access, so the built-in gate opening and notifications through a
+notify entity don't work there (WAHA notifications and the MQTT entities do); use automations
+on `event.uae_lpr_plate` instead.
 
 ## Hardware
 
@@ -240,6 +245,7 @@ later starts skip the failed attempts.
 | `match=appearance` | Two of your plates share the number, the code wasn't read, and the car clearly looks like one of them: `known: true` |
 | `name: "My car (A) or Car 2 (B)"` | Two registered plates share the number, the code wasn't read, and the look didn't decide: never `known` |
 | `ended: no plate found` | Frigate saw a vehicle but no plate could be read |
+| `Gate opened` / `Gate not opened (reason)` | What the gate did for one of your cars: e.g. `this car isn't switched on for the gate`, `outside the gate hours`, `the gate was opened 20 s ago (cooldown)` |
 | `Notification sent` / `Notification skipped (reason)` | What happened to that car's notification: e.g. `your car; notify_for is others`, `same plate … (notify_cooldown)` |
 
 See [`uae_lpr/DOCS.md`](uae_lpr/DOCS.md) for all options, entities, camera tips and the
@@ -255,6 +261,9 @@ gate-opening automation.
 | `Cannot reach Frigate` | Check `frigate_url` (Full Access Frigate ends in `-fa:5000`) |
 | The panel looks outdated after an update, or Save says "page is out of date" | HA app: **Settings → Companion app → Troubleshooting → Reset frontend cache**, then reopen the app |
 | Send test works but a car isn't notified | **Learning → Last cars and what was sent** says why. Your own cars are skipped with `notify_for: others` (use `all`); the same plate isn't sent again within `notify_cooldown` |
+| The gate didn't open for my car | **My cars → Last cars at the gate** says why: the car isn't ticked **🚪 Opens the gate**, another camera, outside the hours, *full plate only* with only the number read, or Home Assistant's error. A car that isn't listed wasn't read as your car (check Review) |
+| The gate entity isn't in the list | **Gate settings** lists covers, switches, buttons, locks, scripts and input booleans. For anything else (e.g. a relay needing several steps), make a script that opens it and pick the script |
+| **Open gate now** fails | The error is shown under the gate: check the entity works from Home Assistant itself (Developer tools → Actions) |
 | Send test fails | The Learning tab shows the error: check `waha_url` (the WAHA add-on's hostname, port 3000), `waha_api_key`, `waha_session` and that the WAHA session is connected |
 | Many reads miss the code letter | Make the plate bigger in the image (zoom or a dedicated camera) and use a faster shutter at night |
 
