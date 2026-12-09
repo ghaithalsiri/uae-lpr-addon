@@ -19,6 +19,9 @@ configuration:
     description: How many frames to analyse for one tracked vehicle.
   min_frame_interval:
     name: Min seconds between frames
+  follow_car_seconds:
+    name: Follow a car for (seconds)
+    description: "Until its plate is read, take a picture of a new car every Min seconds between frames for this long, without waiting for Frigate's next update. 0 = only when Frigate sends an update."
   use_frigate_lpr_text:
     name: Use Frigate's own LPR text
     description: Feed plates read by Frigate's built-in LPR into the vote as extra evidence.

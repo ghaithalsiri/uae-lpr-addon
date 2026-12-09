@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.6
+- **Cars are read much sooner:** until a new car's plate is read, the add-on takes a picture
+  from Frigate every `min_frame_interval` instead of waiting for Frigate's next MQTT update.
+  Frigate sends few updates while a car rolls slowly up a driveway, so the plate could be
+  read seconds late (in a test: 9.5 s before, 2.5 s now). New option `follow_car_seconds`
+  (default 10; 0 = the old behaviour). Parked cars are not followed.
+
 ## 0.5.5
 - **Faster to the gate and Home Assistant:** the car's body type and look are worked out
   after the plate is published instead of before it, so the first read of a car isn't held

@@ -19,6 +19,7 @@ DEFAULTS: dict = {
     "image_source": "latest",
     "max_frames_per_event": 8,
     "min_frame_interval": 0.7,
+    "follow_car_seconds": 10,
     "use_frigate_lpr_text": True,
     "set_frigate_sub_label": True,
     "min_confidence": 0.55,

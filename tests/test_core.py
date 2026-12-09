@@ -1158,3 +1158,67 @@ def test_background_jobs_wait_while_a_car_is_read(pipeline):
     assert proc.busy()
     proc.end_event("ev-b")
     assert not proc.busy()
+
+
+def _bridge(proc, **raw):
+    from app.bridge import Bridge
+    proc.s.raw.update(raw)
+    return Bridge(proc.s, proc, {"host": "127.0.0.1", "port": 1})
+
+
+def _event(eid, box=(100, 100, 300, 220), kind="update", **kw):
+    after = {"id": eid, "camera": "gate", "label": "car", "box": list(box), "stationary": False}
+    after.update(kw)
+    return {"type": kind, "before": after, "after": after}
+
+
+def test_a_new_car_is_followed_until_its_plate_is_read(pipeline):
+    from app.bridge import widen_box
+    proc, rec, _ = pipeline
+    b = _bridge(proc, follow_car_seconds=10)
+    b._on_event(_event("ev-f", kind="new"))
+    assert b.jobs.get_nowait() == ("frame", "ev-f")
+    b._on_event(_event("ev-f"))                    # Frigate update while the job waits: no second job
+    assert b.jobs.empty()
+    cam, label, roi, is_plate, _ = b.take_job("ev-f")
+    assert (cam, roi, is_plate) == ("gate", [100, 100, 300, 220], False)  # Frigate's own box first
+    rec.queue = [None]                              # plate too small to read yet
+    proc.add_image("ev-f", cam, label, _car((238, 238, 240)), roi)
+    st = proc.events["ev-f"]
+    st.last_frame -= 5                              # the frame interval has passed
+    assert b.follow_due() == ["ev-f"]               # no word from Frigate: take another picture
+    b._enqueue_frame("ev-f")
+    assert b.follow_due() == []                     # one waiting job per car
+    assert b.take_job("ev-f")[2:4] == (widen_box((100, 100, 300, 220), False), False)
+    rec.queue = [("A12345", 0.95)]
+    proc.add_image("ev-f", cam, label, _car((238, 238, 240)), (0, 0, 200, 120))
+    st.last_frame -= 5
+    assert b.follow_due() == []                     # read and published: stop
+    assert b.follow_due(now=st.started + 1) == []
+
+
+def test_following_stops_after_the_time_and_for_parked_cars(pipeline):
+    proc, rec, _ = pipeline
+    b = _bridge(proc, follow_car_seconds=10)
+    b._on_event(_event("ev-p", kind="new"))
+    b.take_job("ev-p")
+    rec.queue = [None]
+    proc.add_image("ev-p", "gate", "car", _car((238, 238, 240)), (0, 0, 200, 120))
+    st = proc.events["ev-p"]
+    st.last_frame -= 5
+    assert b.follow_due(now=st.started + 5) == ["ev-p"]
+    assert b.follow_due(now=st.started + 11) == []  # past follow_car_seconds
+    b._on_event(_event("ev-p", stationary=True))
+    b.take_job("ev-p")
+    assert b.follow_due(now=st.started + 5) == []   # parked: Frigate's updates are enough
+    assert _bridge(proc, follow_car_seconds=0).follow_due() == []
+    b._on_event(_event("ev-p", kind="end", end_time=1.0))
+    jobs = [b.jobs.get_nowait() for _ in range(b.jobs.qsize())]
+    assert jobs[-1][0] == "end"
+
+
+def test_widen_box():
+    from app.bridge import widen_box
+    assert widen_box(None, False) is None
+    assert widen_box((100, 100, 200, 200), False) == (70, 70, 230, 230)
+    assert widen_box((100, 100, 140, 110), True) == (0, 50, 260, 140)  # the car around a plate

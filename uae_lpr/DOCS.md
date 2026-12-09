@@ -122,6 +122,7 @@ your two cars' names, never trust a stranger's car.
 | `labels` | car, motorcycle, bus, license_plate | |
 | `image_source` | `latest` | `snapshot` uses Frigate's best snapshot instead |
 | `max_frames_per_event` / `min_frame_interval` | 8 / 0.7 s | CPU vs. accuracy |
+| `follow_car_seconds` | 10 | Until a new car's plate is read, take a picture every `min_frame_interval` for this long instead of waiting for Frigate's next update (Frigate sends few while a car moves slowly). `0` = only on Frigate's updates |
 | `min_confidence` | 0.55 | Reads below this are only kept for review |
 | `known_plate_max_distance` | 1.0 | About one wrong character is tolerated when matching a plate. Near misses count only as `seen_before`, never `known` |
 | `default_emirate` | – | e.g. `DXB` if most cars you see are from Dubai |

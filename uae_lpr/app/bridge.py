@@ -44,7 +44,7 @@ class FrigateClient:
         with urllib.request.urlopen(self.base + path, timeout=timeout) as resp:
             return resp.read()
 
-    def image(self, camera: str, event_id: str, source: str) -> np.ndarray | None:
+    def image(self, camera: str, event_id: str, source: str = "latest") -> np.ndarray | None:
         paths = []
         if source == "snapshot":
             paths.append(f"/api/events/{_q(event_id)}/snapshot.jpg?bbox=0&crop=0&timestamp=0&quality=100")
@@ -87,6 +87,17 @@ class FrigateClient:
                     "recognizedLicensePlateScore": self._score(score)})
 
 
+def widen_box(roi, is_plate: bool):
+    """The area to read when Frigate's box is a moment old: the car has moved on."""
+    if roi is None:
+        return None
+    x1, y1, x2, y2 = [float(v) for v in roi]
+    w, h = x2 - x1, y2 - y1
+    if is_plate:  # a plate box: the car around it, then some room to move
+        return (max(0.0, x1 - 3 * w), max(0.0, y1 - 5 * h), x2 + 3 * w, y2 + 3 * h)
+    return (max(0.0, x1 - 0.3 * w), max(0.0, y1 - 0.3 * h), x2 + 0.3 * w, y2 + 0.3 * h)
+
+
 def camera_names(cameras) -> set[str]:
     """Frigate camera names; Home Assistant entity IDs ("camera.driveway") are accepted."""
     names = set()
@@ -110,6 +121,11 @@ class Bridge:
         self._camera_keys = {c.lower() for c in self.cameras}  # Frigate names are case-sensitive
         self.labels = set(settings.labels or [])
         self.jobs: queue.Queue = queue.Queue(maxsize=32)
+        # Cars being read: the latest box Frigate gave, so pictures can be taken between
+        # Frigate's updates (it sends few while a car rolls slowly up a driveway).
+        self._active: dict[str, dict] = {}
+        self._queued: set[str] = set()  # events with a picture job waiting
+        self._jobs_lock = threading.Lock()
         self._announced: set[str] = set()
         # Plates we wrote back to Frigate, per event: Frigate echoes them over MQTT
         # and they must not be counted as new evidence.
@@ -133,6 +149,7 @@ class Bridge:
         self.client.loop_start()
         threading.Thread(target=self._worker, name="lpr-worker", daemon=True).start()
         threading.Thread(target=self._sweeper, name="lpr-sweeper", daemon=True).start()
+        threading.Thread(target=self._follower, name="lpr-follow", daemon=True).start()
         threading.Thread(target=self._check_frigate, name="frigate-check", daemon=True).start()
 
     def _check_frigate(self) -> None:
@@ -233,11 +250,6 @@ class Bridge:
             self._enqueue(("end", event_id, after.get("end_time")))
             self._written.pop(event_id, None)
             return
-        # Parked cars: a few frames are enough.
-        if after.get("stationary") and self.p.frames_done(event_id) >= 3:
-            return
-        if not self.p.wants_frame(event_id):
-            return
         roi, roi_is_plate = None, False
         if label == "license_plate":
             roi, roi_is_plate = after.get("box"), True
@@ -248,7 +260,53 @@ class Bridge:
                     break
             else:
                 roi = after.get("box")
-        self._enqueue(("frame", event_id, camera, label, roi, roi_is_plate))
+        with self._jobs_lock:
+            self._active[event_id] = {"camera": camera, "label": label, "roi": roi,
+                                      "roi_is_plate": roi_is_plate, "fresh": True,
+                                      "stationary": bool(after.get("stationary"))}
+        # Parked cars: a few frames are enough.
+        if after.get("stationary") and self.p.frames_done(event_id) >= 3:
+            return
+        if self.p.wants_frame(event_id):
+            self._enqueue_frame(event_id)
+
+    def _enqueue_frame(self, event_id: str) -> None:
+        """One waiting picture job per car: it reads the latest box when it runs."""
+        with self._jobs_lock:
+            if event_id in self._queued:
+                return
+            self._queued.add(event_id)
+        if not self._enqueue(("frame", event_id)):
+            with self._jobs_lock:
+                self._queued.discard(event_id)
+
+    def follow_due(self, now: float | None = None) -> list[str]:
+        """Cars to take another picture of now: no plate published yet, still within
+        ``follow_car_seconds`` of being seen, not parked, and the frame interval passed."""
+        follow = float(self.s.raw.get("follow_car_seconds", 10) or 0)
+        if follow <= 0:
+            return []
+        now = time.time() if now is None else now
+        with self._jobs_lock:
+            active = [(e, i) for e, i in self._active.items() if e not in self._queued]
+        due = []
+        for event_id, info in active:
+            st = self.p.events.get(event_id)
+            if st is None or st.published_key is not None or info["stationary"]:
+                continue
+            if now - st.started > follow or not self.p.wants_frame(event_id):
+                continue
+            due.append(event_id)
+        return due
+
+    def _follower(self) -> None:
+        while True:
+            time.sleep(0.2)
+            try:
+                for event_id in self.follow_due():
+                    self._enqueue_frame(event_id)
+            except Exception:  # noqa: BLE001
+                log.exception("Following cars failed")
 
     def _on_tracked_update(self, payload: dict) -> None:
         if payload.get("type") != "lpr" or not self.s.use_frigate_lpr_text:
@@ -263,7 +321,7 @@ class Bridge:
             self.p.add_frigate_text(payload["id"], camera, "car", text,
                                     float(payload.get("score") or 0.8))
 
-    def _enqueue(self, job) -> None:
+    def _enqueue(self, job) -> bool:
         try:
             self.jobs.put_nowait(job)
         except queue.Full:
@@ -271,18 +329,44 @@ class Bridge:
                 self.jobs.put(job)  # never lose an end
             else:
                 log.debug("Worker busy, dropping frame for %s", job[1])
+                return False
+        return True
+
+    def take_job(self, event_id: str):
+        """What a picture job for ``event_id`` should read: (camera, label, roi,
+        roi_is_plate, source), or None when the car has gone. Frigate's box is used as
+        is the first time; after that the car has moved, so a wider area is read."""
+        with self._jobs_lock:
+            self._queued.discard(event_id)
+            info = self._active.get(event_id)
+            if info is None:
+                return None
+            roi, is_plate, fresh = info["roi"], info["roi_is_plate"], info["fresh"]
+            info["fresh"] = False
+        if fresh:
+            return info["camera"], info["label"], roi, is_plate, self.s.image_source
+        return info["camera"], info["label"], widen_box(roi, is_plate), False, "latest"
 
     def _worker(self) -> None:
         while True:
             job = self.jobs.get()
             try:
                 if job[0] == "end":
+                    with self._jobs_lock:
+                        self._active.pop(job[1], None)
+                        self._queued.discard(job[1])
                     self.p.end_event(job[1], ended=job[2] if len(job) > 2 else None)
                     continue
-                _, event_id, camera, label, roi, roi_is_plate = job
+                event_id = job[1]
                 if not self.p.wants_frame(event_id):
+                    with self._jobs_lock:
+                        self._queued.discard(event_id)
                     continue
-                img = self.frigate.image(camera, event_id, self.s.image_source)
+                taken = self.take_job(event_id)
+                if taken is None:
+                    continue
+                camera, label, roi, roi_is_plate, source = taken
+                img = self.frigate.image(camera, event_id, source)
                 if img is None:
                     log.warning("Could not fetch an image for %s from %s", camera, self.s.frigate_url)
                     continue
@@ -296,6 +380,9 @@ class Bridge:
             time.sleep(15)
             try:
                 self.p.sweep()
+                with self._jobs_lock:  # cars whose end message never came
+                    for e in [e for e in self._active if e not in self.p.events and e not in self._queued]:
+                        self._active.pop(e, None)
                 if time.time() - last_purge > 6 * 3600:
                     last_purge = time.time()
                     removed = self.p.storage.purge(int(self.s.keep_days))
