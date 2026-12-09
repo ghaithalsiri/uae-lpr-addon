@@ -19,8 +19,8 @@ cameras and returns the emirate, the category code and the number (`Dubai A 1234
   unless the car clearly looks like one of them.
 * **Home Assistant entities** (`sensor`, `image`, `event`) through MQTT discovery, and the
   result is written back to Frigate (sub label and recognised plate).
-* **Review UI** in the HA sidebar (Ingress): confirm, fix, reject or delete reads, manage
-  plates, watch your cameras live, and watch accuracy improve.
+* **Review UI** in the HA sidebar (Ingress): confirm, fix, reject or delete reads, see every
+  visit, manage your cars and plates, watch your cameras live, and watch accuracy improve.
 * **My cars.** Your own cars with their latest picture, details and last visit, edited in one
   place.
 * **Car details and search.** Add the make, model, colour and notes to your plates. Every
@@ -32,9 +32,8 @@ cameras and returns the emirate, the category code and the number (`Dubai A 1234
   body type (car, SUV, pickup, van...) and learns what your cars look like, so two of your
   cars with the same number can be told apart when the code isn't read.
 * **Notifications** to WhatsApp **with the car's picture** (WAHA), the Home Assistant app or
-  any notify entity: one message per car with the plate, name, make and model, and whether
-  it was seen before; for every
-  car, only cars that aren't yours, only yours, or only new plates.
+  any notify entity: one message per car with the plate, name, make and model, and whether it
+  was seen before; for every car, only cars that aren't yours, only yours, or only new plates.
 * **Optional training tool** for a UAE-specific OCR model that also predicts the emirate.
 
 ## Supported plates
@@ -64,6 +63,19 @@ colour, so the red marks only help in daylight. Set `default_emirate` for plates
 clue.
 
 ## Screenshots
+
+The panel has eight tabs:
+
+| Tab | What it's for |
+|---|---|
+| **Review** | Reads waiting for you: confirm, fix, reject or delete |
+| **Live** | A camera live, with the last plate read on it |
+| **History** | Every read, with search and filters |
+| **Visits** | Every car that came, day by day, with arrival, departure and how long it stayed |
+| **My cars** | Your own cars: picture, details, last visit; edit, add or remove |
+| **Plates** | Every plate, yours (trusted) and learned |
+| **Learning** | Accuracy, notifications (with **Send test**), what the add-on has learned |
+| **Test image** | Upload a picture to see what the add-on reads, without Frigate |
 
 **Review.** Confirm, fix, reject or delete each read. Every answer teaches the recogniser. Each
 read shows the car's model, colour and body type, and when it arrived and left (`Arrived 8:30 → left 9:18 (48 min)`).
@@ -113,6 +125,8 @@ emirate, learned character confusions, and the training dataset download.
 add-on), or as text to the Home Assistant app or any notify entity: the plate, camera and
 arrival time, your name for the car, its make and model, colour and body type, and whether it
 was seen before. Choose every car, only cars that aren't yours, only yours, or only new plates.
+A read the add-on isn't sure of is sent too, marked *⚠️ Unsure read*. In the **Learning** tab,
+**Last cars and what was sent** shows each car and why it was or wasn't sent.
 
 ![Notification](docs/images/notification.png?v=0.5.0)
 
@@ -201,6 +215,7 @@ later starts skip the failed attempts.
 | `match=appearance` | Two of your plates share the number, the code wasn't read, and the car clearly looks like one of them: `known: true` |
 | `name: "My car (A) or Car 2 (B)"` | Two registered plates share the number, the code wasn't read, and the look didn't decide: never `known` |
 | `ended: no plate found` | Frigate saw a vehicle but no plate could be read |
+| `Notification sent` / `Notification skipped (reason)` | What happened to that car's notification: e.g. `your car; notify_for is others`, `same plate … (notify_cooldown)` |
 
 See [`uae_lpr/DOCS.md`](uae_lpr/DOCS.md) for all options, entities, camera tips and the
 security model, and [`examples/automations.yaml`](examples/automations.yaml) for a
@@ -214,6 +229,8 @@ gate-opening automation.
 | `Camera 'x' is not a Frigate camera` | Use one of the names the log lists |
 | `Cannot reach Frigate` | Check `frigate_url` (Full Access Frigate ends in `-fa:5000`) |
 | The panel looks outdated after an update, or Save says "page is out of date" | HA app: **Settings → Companion app → Troubleshooting → Reset frontend cache**, then reopen the app |
+| Send test works but a car isn't notified | **Learning → Last cars and what was sent** says why. Your own cars are skipped with `notify_for: others` (use `all`); the same plate isn't sent again within `notify_cooldown` |
+| Send test fails | The Learning tab shows the error: check `waha_url` (the WAHA add-on's hostname, port 3000), `waha_api_key`, `waha_session` and that the WAHA session is connected |
 | Many reads miss the code letter | Make the plate bigger in the image (zoom or a dedicated camera) and use a faster shutter at night |
 
 ## Layout
