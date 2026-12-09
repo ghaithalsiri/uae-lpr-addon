@@ -342,15 +342,21 @@ automation to write. It is set up in the panel, not in the add-on options:
 2. **Gate to open**: pick it from your Home Assistant entities. The list shows your covers,
    switches, lights, buttons, locks, scripts and input booleans by name, gates and garage
    doors first, with a search box. A cover is opened, a switch, light, script or input boolean
-   turned on, a button pressed, a lock unlocked. For a switch, light or input boolean that
-   drives a relay like a push button (one press opens the gate), choose **Then turn it off
-   again after** a short time (½–10 seconds).
+   turned on, a button pressed, a lock unlocked (never toggled: a toggle would close a gate
+   that is already open).
+   **Then turn it off again after** (switches, lights, input booleans):
+   * *never (leave it on)* when the device turns itself off, e.g. a KNX actuator with a
+     staircase or pulse function that gives the gate controller one press and switches off;
+     an extra "off" from the add-on could count as a second press there;
+   * a short time (½–10 seconds) when the add-on should let go of the "button" itself, e.g. a
+     relay that stays on until it is turned off.
 3. **Cameras**: tick the camera facing the gate, from the cameras the add-on watches
    (`cameras` in the options). None ticked: any camera.
 4. **When**: *Any time*, or *Only from* … *to* … in 12-hour time (e.g. 5:00 AM to 11:30 PM;
    6:00 PM to 2:00 AM passes midnight).
 5. **Rules**: *Only when the full plate is read*, *Send me a message each time the gate
-   opens*, and how long to wait before opening again.
+   opens*, and how long to wait before opening again (keep it at a minute or more for a
+   press-style gate, so a second car right behind doesn't press it again).
 6. **Save**, then tick **🚪 Opens the gate** on each car that may open it. Cars are off until
    you tick them.
 
@@ -368,7 +374,20 @@ The gate opens only when **all** of these hold:
   between two of your cars);
 * it wasn't opened within the wait time, and only once per car visit.
 
-It opens as soon as the plate is read, before anything else is sent. **My cars** shows the
+It opens as soon as the plate is read, before anything else is sent.
+
+**The "Gate opened" message** goes where your notifications go: WhatsApp through WAHA
+(`waha_url`, `waha_chat_ids`) first, `notify_entity` if that fails or WAHA isn't set up, and
+nowhere if neither is set. It is a short text, `🚪 Gate opened` / `For My car (Dubai A 12345) ·
+driveway 18:42`, sent each time the add-on opens the gate whatever `notify_for` says (with the
+default `others` it is the only message about your own car). **Open gate now** in the panel
+sends none. **Send test** in the Learning tab checks the same route.
+
+The add-on doesn't know whether the gate is already open. With a press-style gate controller
+(each press opens, stops or closes), a car arriving while the gate is open presses it again;
+the wait time limits this to one press per arrival.
+
+**My cars** shows the
 gate, an **Open gate now** button, and **Last cars at the gate**: each of your cars and
 whether the gate opened, or why not. The log has the same lines (`Gate opened`,
 `Gate not opened`).

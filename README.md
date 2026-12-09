@@ -113,9 +113,12 @@ opened, or why not, and has an **Open gate now** button.
 
 **Gate settings** (in My cars). Pick the gate from your Home Assistant entities: covers,
 switches, lights, buttons, locks or scripts, gates and garage doors first, with search. A
-switch or light driving a relay can be turned off again after a moment, like a button press.
-Tick the cameras from the ones the add-on watches, choose the hours in 12-hour time, and the
-rules. Then tick **🚪 Opens the gate** on the cars that may open it.
+switch or light driving a relay can be turned off again after a moment, like a button press;
+leave it on (*never*) when the device turns itself off, such as a KNX actuator with a pulse
+function. Tick the cameras from the ones the add-on watches, choose the hours in 12-hour time,
+and the rules. Then tick **🚪 Opens the gate** on the cars that may open it. With *Send me a
+message each time the gate opens*, a short "🚪 Gate opened" text goes where your notifications
+go (WhatsApp through WAHA, or your notify entity).
 
 ![Gate settings](docs/images/gate_settings.png?v=0.5.4)
 
@@ -263,6 +266,8 @@ gate-opening automation.
 | The panel looks outdated after an update, or Save says "page is out of date" | HA app: **Settings → Companion app → Troubleshooting → Reset frontend cache**, then reopen the app |
 | Send test works but a car isn't notified | **Learning → Last cars and what was sent** says why. Your own cars are skipped with `notify_for: others` (use `all`); the same plate isn't sent again within `notify_cooldown` |
 | The gate didn't open for my car | **My cars → Last cars at the gate** says why: the car isn't ticked **🚪 Opens the gate**, another camera, outside the hours, *full plate only* with only the number read, or Home Assistant's error. A car that isn't listed wasn't read as your car (check Review) |
+| The gate opens and then stops or closes again | A press-style relay got two presses: if the device turns itself off (e.g. a KNX pulse actuator), set **Then turn it off again after** to *never* |
+| No "Gate opened" message | It goes where notifications go: press **Send test** in Learning. With neither WAHA nor `notify_entity` set, none is sent |
 | The gate entity isn't in the list | **Gate settings** lists covers, switches, lights, buttons, locks, scripts and input booleans. For anything else (e.g. a relay needing several steps), make a script that opens it and pick the script |
 | **Open gate now** fails | The error is shown under the gate: check the entity works from Home Assistant itself (Developer tools → Actions) |
 | Send test fails | The Learning tab shows the error: check `waha_url` (the WAHA add-on's hostname, port 3000), `waha_api_key`, `waha_session` and that the WAHA session is connected |
