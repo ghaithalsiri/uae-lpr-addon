@@ -281,6 +281,19 @@ def test_low_confidence_kept_for_review_not_published(pipeline):
     assert rows and rows[0]["event_id"] == "ev7"
 
 
+def test_my_cars_last_visit(pipeline):
+    proc, rec, published = pipeline
+    (car,) = proc.storage.list_known()
+    assert car["visits"] == 0 and car["last_read"] is None and car["last_picture"] is None
+    rec.queue = [("A12345", 0.8)]
+    proc.add_image("ev1", "gate", "car", IMG, (100, 100, 500, 400))
+    proc.end_event("ev1", ended=published[0]["timestamp"] + 60)
+    (car,) = proc.storage.list_known()
+    rid = published[0]["read_id"]
+    assert car["visits"] == 1 and car["last_read"] == rid and car["last_picture"] == rid
+    assert car["last_camera"] == "gate" and car["last_departed"] == published[0]["timestamp"] + 60
+
+
 class FakeNotifier:
     enabled = True
 

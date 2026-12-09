@@ -129,6 +129,7 @@ def build_app(processor: Processor, run_in_thread) -> web.Application:
         for r in rows:
             r["display"] = Plate(r["code"], r["number"], r["emirate"]).display
             r["trusted"] = r["source"] in ("config", "user")
+            r["look_samples"] = p.gallery.samples(r["key"])
         return web.json_response(rows)
 
     @routes.post("/api/known")

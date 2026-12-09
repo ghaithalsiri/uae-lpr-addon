@@ -293,13 +293,18 @@ class Storage:
         self._exec("DELETE FROM known_plates WHERE key=?", (key,))
 
     def list_known(self) -> list[dict]:
-        """Your plates, with how often and when each was last seen."""
+        """Your plates, with how often and when each was last seen, and its last visit
+        (read id for the picture, arrival, departure and camera)."""
+        same = ("r.emirate=k.emirate AND r.code=k.code AND r.number=k.number "
+                "AND r.status!='rejected'")
         return self._query(
-            "SELECT k.*, (SELECT COUNT(*) FROM reads r WHERE r.emirate=k.emirate AND r.code=k.code "
-            "AND r.number=k.number AND r.status!='rejected') AS visits, "
-            "(SELECT MAX(ts) FROM reads r WHERE r.emirate=k.emirate AND r.code=k.code "
-            "AND r.number=k.number AND r.status!='rejected') AS last_seen "
-            "FROM known_plates k ORDER BY k.name, k.key")
+            "SELECT x.*, l.departed AS last_departed, l.camera AS last_camera FROM ("
+            f"SELECT k.*, (SELECT COUNT(*) FROM reads r WHERE {same}) AS visits, "
+            f"(SELECT MAX(ts) FROM reads r WHERE {same}) AS last_seen, "
+            f"(SELECT r.id FROM reads r WHERE {same} ORDER BY r.ts DESC LIMIT 1) AS last_read, "
+            f"(SELECT r.id FROM reads r WHERE {same} AND r.has_vehicle=1 ORDER BY r.ts DESC LIMIT 1) "
+            "AS last_picture FROM known_plates k) x LEFT JOIN reads l ON l.id=x.last_read "
+            "ORDER BY x.name, x.key")
 
     # ----------------------------------------------------------- learning
     def save_alias(self, raw: str, plate: Plate) -> None:

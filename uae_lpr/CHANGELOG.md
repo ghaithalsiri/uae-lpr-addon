@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.0
+- **My cars tab:** each of your trusted cars as a card with its latest picture, plate, name,
+  make and model, colour, body type, notes, last visit and number of visits, and whether its
+  look is learned. Edit the details in place, add a car, or remove one.
+
 ## 0.4.9
 - **Why wasn't a car notified?** The Learning tab lists the last cars and what happened to
   each (sent, skipped and why, or failed with the error), and the log says the same. Your own

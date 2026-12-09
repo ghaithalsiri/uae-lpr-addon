@@ -25,6 +25,15 @@
   button.btn { cursor: pointer; }
   button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
   button.danger { color: var(--danger); }
+  .mycar img.pic { width: 100%; aspect-ratio: 16/9; object-fit: cover; border-radius: 8px; background: var(--line); }
+  .mycar .nopic { width: 100%; aspect-ratio: 16/9; border-radius: 8px; background: var(--line); display: flex; align-items: center; justify-content: center; color: var(--muted, #6b7280); font-size: 40px; }
+  .mycar h3 { margin: 0; font-size: 18px; }
+  .mycar .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .mycar .kedit { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .mycar .kedit .wide { grid-column: 1 / -1; }
+  .mycar .kedit > input, .mycar .kedit > select { width: 100%; box-sizing: border-box; }
+  details.addcar { padding: 10px 14px; gap: 0; }
+  details.addcar summary { cursor: pointer; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 14px; }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
   .imgs { display: flex; gap: 8px; align-items: center; min-height: 60px; overflow: hidden; }
@@ -113,6 +122,7 @@
     <button data-tab="live">Live</button>
     <button data-tab="history">History</button>
     <button data-tab="visits">Visits</button>
+    <button data-tab="mycars">My cars</button>
     <button data-tab="known">Plates</button>
     <button data-tab="learning">Learning</button>
     <button data-tab="test">Test image</button>
@@ -341,7 +351,8 @@ async function renderKnown() {
   const rows = await api("api/known");
   const v = $("#view");
   v.innerHTML = `
-    <p class="hint"><b>Trusted</b> plates are ones you registered: they publish <code>known: true</code> (use these for gates and alerts).
+    <p class="hint">Edit your own cars with pictures in <a href="#" id="tomycars">My cars</a>.
+    <b>Trusted</b> plates are ones you registered: they publish <code>known: true</code> (use these for gates and alerts).
     <b>Learned</b> plates come from reads you verified: they help correct OCR spelling (<code>seen_before: true</code>) but are never trusted.</p>
     <div class="toolbar">
       <select id="kem">${emirateOptions("DXB")}</select>
@@ -367,6 +378,7 @@ async function renderKnown() {
       toast("Plate added"); renderKnown();
     } catch (e) { toast(e.message); }
   };
+  $("#tomycars").onclick = (e) => { e.preventDefault(); tab = "mycars"; render(); };
   v.querySelectorAll("a[data-visits]").forEach(a => a.onclick = (e) => {
     e.preventDefault(); window._vq = a.dataset.visits; tab = "visits"; render();
   });
@@ -392,6 +404,79 @@ async function renderKnown() {
   });
   v.querySelectorAll("button[data-key]").forEach(b => b.onclick = async () => {
     await api(`api/known?key=${encodeURIComponent(b.dataset.key)}`, { method: "DELETE" }); renderKnown();
+  });
+}
+
+// My cars: your trusted plates as cards, with the car's picture, details and last visit.
+async function renderMyCars() {
+  const rows = (await api("api/known")).filter(r => r.trusted);
+  const v = $("#view");
+  const look = (n) => !BODY.length ? "" : n >= 2
+    ? `<span class="chip ok" title="${n} pictures learned: told apart by its look">recognised by look</span>`
+    : `<span class="chip" title="The look is learned from reads of this car you confirm, or that read the full plate">learning its look (${n}/2)</span>`;
+  const last = (r) => !r.last_seen ? `<span class="hint">Not seen yet</span>` : `<span class="hint">Last visit: ${
+    visitText({ ts: r.last_seen, departed: r.last_departed })}${r.last_camera ? " · " + esc(r.last_camera) : ""}</span>`;
+  v.innerHTML = `
+    <p class="hint">Your cars are the plates you trust: they publish <code>known: true</code> for gates and
+    alerts, are never doubted on a near miss, and their look is learned. Edit a car's name and details here;
+    they show on every read of it, in notifications and in Home Assistant.</p>
+    <details class="card addcar" style="margin-bottom:14px"><summary><b>＋ Add a car</b></summary>
+      <div class="toolbar" style="margin:10px 0 0">
+        <select id="kem">${emirateOptions("DXB")}</select>
+        <input id="kcode" placeholder="Code (A, 14…)" style="width:110px">
+        <input id="knum" placeholder="Number" style="width:110px">
+        <input id="kname" placeholder="Name, e.g. My car">
+        <input id="kmm" placeholder="Make and model">
+        <input id="kcol" placeholder="Colour" list="colourlist" style="width:120px">
+        <button class="btn primary" id="kadd">Add</button>
+      </div></details>
+    <div class="grid">${rows.map((r, i) => `<div class="card mycar" data-i="${i}">
+      ${r.last_picture ? `<img class="pic" loading="lazy" src="api/reads/${r.last_picture}/vehicle.jpg" alt="">` : `<div class="nopic">🚗</div>`}
+      <div class="row">${plateHtml(r.emirate, r.code, r.number)}</div>
+      <h3>${esc(r.name || "(no name)")}</h3>
+      <div class="row">${r.colour ? `<span class="swatch" style="background:${swatch(r.colour)}"></span>` : ""}
+        <span>${esc([r.make_model, r.colour, r.body_type].filter(Boolean).join(" · ")) || `<span class="hint">No make, model or colour yet</span>`}</span></div>
+      ${r.notes ? `<div>📝 ${esc(r.notes)}</div>` : ""}
+      <div class="row">${last(r)}</div>
+      <div class="row"><a href="#" data-visits="${esc(r.code + r.number)}">${r.visits || 0} visit${r.visits === 1 ? "" : "s"}</a>${look(r.look_samples || 0)}</div>
+      <div class="row"><button class="btn primary" data-edit="${i}">✎ Edit</button>
+        <button class="btn danger" data-key="${esc(r.key)}" data-name="${esc(r.name || r.display)}">Remove</button></div>
+    </div>`).join("") || `<div class="empty">No cars yet: add one above, or tick <b>My car (trusted)</b> when you fix a read.</div>`}</div>
+    <datalist id="colourlist">${COLOURS.map(c => `<option value="${c}">`).join("")}</datalist>`;
+  $("#kadd").onclick = async () => {
+    try {
+      const res = await post("api/known", { emirate: $("#kem").value, code: $("#kcode").value, number: $("#knum").value, name: $("#kname").value });
+      if ($("#kmm").value || $("#kcol").value)
+        await post("api/known/details", { key: res.key, name: $("#kname").value, make_model: $("#kmm").value, colour: $("#kcol").value });
+      toast("Car added"); renderMyCars();
+    } catch (e) { toast(e.message); }
+  };
+  v.querySelectorAll("a[data-visits]").forEach(a => a.onclick = (e) => {
+    e.preventDefault(); window._vq = a.dataset.visits; tab = "visits"; render();
+  });
+  v.querySelectorAll("button[data-edit]").forEach(b => b.onclick = () => {
+    const r = rows[+b.dataset.edit], card = b.closest(".card");
+    card.querySelector(".row:last-child").outerHTML = `<div class="kedit">
+      <input class="kn wide" placeholder="Name" value="${esc(r.name || "")}">
+      <input class="km wide" placeholder="Make and model, e.g. Toyota Land Cruiser" value="${esc(r.make_model || "")}">
+      <input class="kc" placeholder="Colour" list="colourlist" value="${esc(r.colour || "")}">
+      ${BODY.length ? `<select class="kb" title="Body type">${bodyOptions(r.body_type)}</select>` : "<span></span>"}
+      <input class="kno wide" placeholder="Notes, e.g. driver, company" value="${esc(r.notes || "")}">
+      <div class="row wide"><button class="btn primary ks">Save</button><button class="btn kx">Cancel</button></div></div>`;
+    $(".kn", card).focus();
+    $(".kx", card).onclick = () => renderMyCars();
+    $(".ks", card).onclick = async () => {
+      try {
+        await post("api/known/details", { key: r.key, name: $(".kn", card).value, make_model: $(".km", card).value,
+                                          colour: $(".kc", card).value, notes: $(".kno", card).value,
+                                          ...($(".kb", card) ? { body_type: $(".kb", card).value } : {}) });
+        toast("Saved"); renderMyCars();
+      } catch (e) { toast(e.message); }
+    };
+  });
+  v.querySelectorAll("button[data-key]").forEach(b => b.onclick = async () => {
+    if (!confirm(`Remove ${b.dataset.name} from your cars? Its reads stay; it is no longer trusted.`)) return;
+    await api(`api/known?key=${encodeURIComponent(b.dataset.key)}`, { method: "DELETE" }); renderMyCars();
   });
 }
 
@@ -592,6 +677,7 @@ async function render() {
     if (tab === "history") await renderReads("history");
     if (tab === "visits") await renderVisits();
     if (tab === "known") await renderKnown();
+    if (tab === "mycars") await renderMyCars();
     if (tab === "learning") await renderLearning();
     if (tab === "test") renderTest();
     if (tab === "live") await renderLive();

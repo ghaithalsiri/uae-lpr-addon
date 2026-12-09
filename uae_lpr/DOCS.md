@@ -185,6 +185,22 @@ mqtt:
 * At night, IR-lit plates read well. Avoid motion blur with a fast shutter if your camera
   allows it.
 
+## My cars
+
+The **My cars** tab shows each of your trusted plates (the ones that publish `known: true`)
+as a card: the car's latest picture, the plate, its name, make and model, colour, body type
+and notes, its last visit (arrival, departure and camera), how many visits, and whether the
+appearance model has learned its look yet (*recognised by look* from 2 pictures).
+
+* **✎ Edit**: change the name, make and model, colour, body type and notes. They show on
+  every read of that car, in notifications and in Home Assistant.
+* **＋ Add a car**: register a plate as yours, with its name, make and model and colour.
+  Ticking **My car (trusted)** when you fix a read does the same.
+* **Remove**: the plate is no longer trusted. Its reads are kept.
+* Click the visits to see every visit of that car.
+
+The **Plates** tab still lists every plate, yours and the ones learned from verified reads.
+
 ## Car details, colour and search
 
 * **Your details:** tap **✎ Fix** on any read in Review or History, or **✎ Edit** on a
