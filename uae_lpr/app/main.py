@@ -90,7 +90,9 @@ def main() -> None:
     processor.notifier = notifier
     if notifier.enabled:
         processor.publishers.append(notifier)
-        log.info("Notifications: %s, for %s cars", notifier.describe(), notifier.notify_for)
+        which = {"all": "every car", "others": "every car except yours", "mine": "your cars",
+                 "new": "cars seen for the first time"}[notifier.notify_for]
+        log.info("Notifications: %s, for %s", notifier.describe(), which)
     elif settings.waha_url or settings.waha_chat_ids:
         log.warning("WhatsApp (WAHA) needs both waha_url and waha_chat_ids")
     bridge = Bridge(settings, processor, resolve_mqtt(settings))

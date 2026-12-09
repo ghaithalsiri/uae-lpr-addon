@@ -55,7 +55,7 @@ The panel draws each read in its emirate's design, with its logo: Dubai's DUBAI 
 red logo, Sharjah's name, Ajman's flag and red AJMAN, Umm Al Quwain's blue logo, Fujairah's
 calligraphy, and Ras Al Khaimah's stacked calligraphy on a white plate.
 
-![Plate designs](docs/images/emirates.png?v=0.4.5)
+![Plate designs](docs/images/emirates.png?v=0.4.8)
 
 Your registered plates always keep the emirate you gave them. Night (infrared) pictures have no
 colour, so the red marks only help in daylight. Set `default_emirate` for plates with no other
@@ -66,44 +66,51 @@ clue.
 **Review.** Confirm, fix, reject or delete each read. Every answer teaches the recogniser. Each
 read shows the car's model, colour and body type, and when it arrived and left (`Arrived 8:30 → left 9:18 (48 min)`).
 
-![Review tab](docs/images/review.png?v=0.4.5)
+![Review tab](docs/images/review.png?v=0.4.8)
 
 **Fixing a read.** Set the emirate, code and number, make it one of your cars (trusted), and
 add the car's make and model, colour and notes, straight from Review or History.
 
-![Fixing a read](docs/images/review_fix.png?v=0.4.5)
+![Fixing a read](docs/images/review_fix.png?v=0.4.8)
 
 **Live.** Watch a camera live, with the last plate read on it underneath.
 
-![Live tab](docs/images/live.png?v=0.4.5)
+![Live tab](docs/images/live.png?v=0.4.8)
 
 **Visits.** Every car that came, day by day: when it arrived, when it left and how long it stayed.
 Tick *only my cars* for your own cars' comings and goings; click a row to open the read.
 
-![Visits tab](docs/images/visits.png?v=0.4.5)
+![Visits tab](docs/images/visits.png?v=0.4.8)
 
 **Search.** Find reads by plate, name, car model, colour, body type or notes, and filter by car
 colour, body type and emirate (Review and History).
 
-![Searching History](docs/images/search.png?v=0.4.5)
+![Searching History](docs/images/search.png?v=0.4.8)
 
 **Plates.** Trusted plates (yours, used for gates) and learned plates (used only to correct
 spelling). **Seen** shows how often each plate came and when it was last seen. **✎ Edit** a
 plate to set its name, make and model, colour and notes; they show on every read of that plate
 and are sent to Home Assistant.
 
-![Plates tab](docs/images/plates.png?v=0.4.5)
+![Plates tab](docs/images/plates.png?v=0.4.8)
 
-**Learning.** Accuracy over time, the inference device, **your cars by their look** (how many
+**Learning.** Accuracy over time, where notifications go (with a **Send test** button), the inference device, **your cars by their look** (how many
 pictures of each car the appearance model has learned, and which are recognised), the plate design and sample count of each
 emirate, learned character confusions, and the training dataset download.
 
-![Learning tab](docs/images/learning.png?v=0.4.5)
+![Learning tab](docs/images/learning.png?v=0.4.8)
+
+**Notifications.** One message per car on WhatsApp with the car's picture (through your WAHA
+add-on), or as text to the Home Assistant app or any notify entity: the plate, camera and
+arrival time, your name for the car, its make and model, colour and body type, and whether it
+was seen before. Choose every car, only cars that aren't yours, only yours, or only new plates.
+
+![Notification](docs/images/notification.png?v=0.4.8)
 
 **Test image.** Upload a car picture to see what the add-on finds, without Frigate: the plate, the
 car's colour and body type, which of your cars it looks like, and its make and model. Nothing is saved.
 
-![Test image tab](docs/images/test_image.png?v=0.4.5)
+![Test image tab](docs/images/test_image.png?v=0.4.8)
 
 <sub>Screenshots and plate drawings use made-up plate numbers; the car photo is a sample image with its
 plate replaced and the cars around it blurred. The logos are simplified drawings,
@@ -132,14 +139,27 @@ Use the **official Add-on Store** (not HACS: HACS is for integrations, not add-o
 4. Start the add-on and open the **Log**. A healthy start looks like this:
 
    ```
-   UAE Plate Recognition 0.3.7
+   UAE Plate Recognition 0.4.8
    Loaded 2 known plates, 0 learned aliases, 0 emirate samples
    Running models on: openvino-cpu+gpu
+   Body type and car appearance: on (CPU, once per car)
+   Notifications: WhatsApp (WAHA) with picture to 1 chat, for every car except yours
    Frigate reachable at http://ccab4aaf-frigate:5000. Frigate cameras: backyard, front_gate
    front_gate: OK, receiving pictures (1920x1080)
    ```
 
 5. Register your own cars in the **Plates** tab (or under `known_plates` in the options).
+6. Optional, notifications: add your WhatsApp (WAHA) add-on or a notify entity, then press
+   **Send test** in the **Learning** tab:
+
+   ```yaml
+   waha_url: http://xxxxxxxx-waha:3000      # your WAHA add-on (with the car's picture)
+   waha_api_key: YOUR_WAHA_API_KEY
+   waha_chat_ids:
+     - "971501234567@c.us"
+   notify_entity: notify.mobile_app_phone   # or text only, to any notify entity
+   notify_for: others                       # all, others, mine or new
+   ```
 
 Requirements: Frigate with MQTT enabled, and the Mosquitto broker add-on (detected
 automatically).
@@ -200,6 +220,7 @@ uae_lpr/                 the add-on
     emirate.py           emirate from the plate design (red marks) and a learned kNN on colour and layout
     recognizer.py        plate detector + OCR (fast-alpr), device selection, Abu Dhabi code box
     processor.py         per-event pipeline, trust rules, publishing, learning from reviews
+    notify.py            notifications: WhatsApp with picture (WAHA) or any HA notify entity
     bridge.py            Frigate MQTT/HTTP in, HA MQTT discovery out, startup checks
     storage.py           SQLite + crops in /data
     web.py, static/      review UI and API (ingress only)

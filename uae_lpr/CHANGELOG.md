@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.8
+- README: new screenshots of every tab, a notification example, and notification setup in
+  the install steps.
+- The log says which cars are notified in plain words.
+
 ## 0.4.7
 - **WhatsApp with the car's picture:** set `waha_url`, `waha_api_key` and `waha_chat_ids`
   (phone numbers, `…@c.us` or groups `…@g.us`) and each notification is sent through WAHA
