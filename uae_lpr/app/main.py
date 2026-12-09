@@ -75,6 +75,12 @@ def main() -> None:
             except Exception:  # noqa: BLE001
                 log.exception("Measuring the body type of older reads failed")
         threading.Thread(target=backfill_appearance, name="appearance-backfill", daemon=True).start()
+    from .notify import Notifier
+    processor.notifier = Notifier(settings.notify_entity, settings.notify_for,
+                                  float(settings.notify_cooldown))
+    if processor.notifier.enabled:
+        processor.publishers.append(processor.notifier)
+        log.info("Notifications: %s, for %s cars", settings.notify_entity, processor.notifier.notify_for)
     bridge = Bridge(settings, processor, resolve_mqtt(settings))
     bridge.start()
 

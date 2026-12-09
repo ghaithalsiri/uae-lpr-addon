@@ -433,7 +433,22 @@ async function renderVisits() {
   await load();
 }
 
+async function renderNotify() {
+  const n = await api("api/notify").catch(() => null), box = $("#notifybox");
+  if (!n || !box) return;
+  box.innerHTML = n.enabled
+    ? `<span>🔔 Notifications to <code>${esc(n.target)}</code> for <b>${esc({ all: "every car", others: "every car except yours", mine: "your cars", new: "cars seen for the first time" }[n.notify_for] || n.notify_for)}</b> · ${n.sent} sent</span>
+       <button class="btn" id="ntest">Send test</button>${n.last_error ? `<span class="hint" style="color:#c62828">${esc(n.last_error)}</span>` : ""}`
+    : `<span class="hint">🔕 Notifications are off: set <code>notify_entity</code> (e.g. a WhatsApp notify entity) in the add-on options.</span>`;
+  const b = $("#ntest");
+  if (b) b.onclick = async () => {
+    try { await post("api/notify/test"); toast("Test notification sent"); } catch (e) { toast(e.message); }
+    renderNotify();
+  };
+}
+
 async function renderLearning() {
+  setTimeout(renderNotify, 0);
   const s = await api("api/learning");
   const st = s.reads_by_status || {};
   const samples = Object.entries(s.emirate_samples || {});
@@ -446,6 +461,7 @@ async function renderLearning() {
       <div class="stat"><b>${s.trusted_plates} / ${s.learned_plates}</b><span>trusted / learned plates</span></div>
       <div class="stat"><b>${s.aliases}</b><span>learned misread → plate fixes</span></div>
     </div>
+    <div class="toolbar" id="notifybox"></div>
     <p class="hint">OCR model: <code>${esc(s.ocr_model)}</code> · running on <code>${esc(s.inference_device)}</code>
       · body type and appearance: ${s.vehicle_model ? `on (CPU${s.vehicle_model_ms ? `, ${s.vehicle_model_ms} ms per car` : ""}), ${s.cars_learned} of your cars learned by look` : "off"}</p>
     ${s.vehicle_model ? `<h2>Your cars by their look</h2>

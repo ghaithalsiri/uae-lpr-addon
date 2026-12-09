@@ -1,5 +1,5 @@
 name: UAE Plate Recognition
-version: "0.4.5"
+version: "0.4.6"
 slug: uae_lpr
 description: Self-learning UAE licence plate recognition for Frigate (emirate, code and number)
 url: https://github.com/ghaithalsiri/uae-lpr-addon
@@ -15,6 +15,8 @@ panel_icon: mdi:car-search
 panel_title: UAE Plates
 services:
   - mqtt:need
+# Notifications call a Home Assistant notify entity or service.
+homeassistant_api: true
 # Intel iGPU (Quick Sync / OpenVINO). Missing devices are skipped by the Supervisor.
 video: true
 devices:
@@ -46,6 +48,9 @@ options:
   inference_device: auto
   custom_model: false
   vehicle_model: true
+  notify_entity: ""
+  notify_for: others
+  notify_cooldown: 10
   known_plates: []
   keep_days: 30
   log_level: info
@@ -71,6 +76,9 @@ schema:
   inference_device: list(auto|intel_gpu|openvino_cpu|cpu)
   custom_model: bool
   vehicle_model: bool
+  notify_entity: str?
+  notify_for: list(all|others|mine|new)
+  notify_cooldown: int(0,1440)
   known_plates:
     - plate: str
       name: str?

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.6
+- **Notifications:** set `notify_entity` (for example a WhatsApp notify entity such as
+  `notify.waha_me`, or `notify.mobile_app_phone`) and get one message per car: plate, name,
+  camera and arrival time, make, model, colour and body, notes, *your car* or *looks like*,
+  and first time seen or how often it came before. `notify_for` chooses every car, cars
+  that aren't yours (default), only yours, or only new plates; `notify_cooldown` stops
+  repeats for the same plate. A read made while the car is still moving waits a few seconds
+  so a corrected misread isn't sent. The **Learning** tab shows the status and has a
+  **Send test** button. The add-on now uses the Home Assistant API (`homeassistant_api`).
+
 ## 0.4.5
 - **Test image shows the car:** colour, body type, which of your cars it looks like (with
   the similarity to each of them), and the make and model, from the plate's details or,

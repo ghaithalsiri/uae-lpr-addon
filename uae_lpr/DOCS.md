@@ -128,6 +128,9 @@ your two cars' names, never trust a stranger's car.
 | `inference_device` | `auto` | `auto`, `intel_gpu`, `openvino_cpu` or `cpu`; falls back automatically |
 | `ocr_model` | `cct-s-v2-global-model` | `cct-xs-…` is roughly 3× faster (Raspberry Pi) and less accurate |
 | `vehicle_model` | `true` | Body type and car appearance: a small model runs once per car on the CPU (about 10–20 ms). Turn off on very slow machines |
+| `notify_entity` | – | A notify entity or service to message for each car, e.g. `notify.waha_me` (WhatsApp) or `notify.mobile_app_phone`. Empty: no notifications. See [Notifications](#notifications) |
+| `notify_for` | `others` | `others` (every car except your trusted plates), `all`, `mine` or `new` (plates seen for the first time) |
+| `notify_cooldown` | `10` | Minutes before the same plate is notified again |
 | `known_plates` | – | `- plate: "DXB A 12345"` / `name: "My car"`. You can also add, rename and remove plates in the **Plates** tab; a name changed there wins over the one here |
 | `mqtt_*` | auto | Leave empty to use the Mosquitto add-on |
 
@@ -245,6 +248,34 @@ Where to see it:
 
 After an update, reads saved by older versions are measured once from their saved car
 pictures, in the background and slowly, so your confirmed reads teach it straight away.
+
+## Notifications
+
+Set `notify_entity` to any Home Assistant notify entity or notify service and the add-on
+sends a short message for each car, for example to WhatsApp with the
+[WhatsApp integration](https://github.com/sebastian-greco/home-assistant-whatsapp)
+(`notify.waha_me`) or to the Home Assistant app (`notify.mobile_app_phone`):
+
+```
+🚗 Dubai K 31642 · Unknown car
+Driveway · arrived 18:42
+Kia Picanto · white · car
+🆕 First time seen
+```
+
+Your own cars show their name, make and model, notes and *✅ Your car (trusted)*; a car
+seen before shows how often and when it was last here.
+
+* **One message per car visit.** A read made while the car is still moving waits a few
+  seconds for Frigate's better frames, so a misread corrected a moment later isn't sent,
+  and the same plate isn't sent again within `notify_cooldown` minutes.
+* **Which cars:** `notify_for: others` (the default) is every car except your trusted plates,
+  `all` every car, `mine` only your trusted plates, `new` only plates never seen before.
+* **Test it:** the **Learning** tab shows where notifications go and how many were sent, the
+  last error if one failed, and a **Send test** button.
+* The add-on calls Home Assistant through the Supervisor, so no token is needed. Messages
+  are text only. For a picture, or for other conditions (only at night, only when away), use
+  an automation on the `event` entity instead (see [Home Assistant entities](#home-assistant-entities)).
 
 ## Live view
 

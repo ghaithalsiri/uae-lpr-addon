@@ -166,6 +166,25 @@ def build_app(processor: Processor, run_in_thread) -> web.Application:
     async def colours(_):
         return web.json_response(COLOURS)
 
+    @routes.get("/api/notify")
+    async def notify_status(_):
+        n = p.notifier
+        return web.json_response({
+            "enabled": bool(n and n.enabled), "target": n.target if n else "",
+            "notify_for": n.notify_for if n else "", "sent": n.sent if n else 0,
+            "last_error": n.last_error if n else ""})
+
+    @routes.post("/api/notify/test")
+    async def notify_test(_):
+        n = p.notifier
+        if not (n and n.enabled):
+            raise web.HTTPBadRequest(text="Set notify_entity in the add-on options first")
+        ok = await run_in_thread(n.send, "🚗 UAE Plate Recognition",
+                                 "Test notification: notifications for cars are working.")
+        if not ok:
+            raise web.HTTPBadGateway(text=n.last_error or "Not sent")
+        return web.json_response({"ok": True})
+
     @routes.get("/api/body_types")
     async def body_types(_):
         return web.json_response(BODY_TYPES if p.vehicle_model is not None else [])

@@ -29,6 +29,9 @@ cameras and returns the emirate, the category code and the number (`Dubai A 1234
 * **Body type and your cars' look.** A small model, run once per car on the CPU, gives the
   body type (car, SUV, pickup, van...) and learns what your cars look like, so two of your
   cars with the same number can be told apart when the code isn't read.
+* **Notifications** to WhatsApp, the Home Assistant app or any notify entity: one message
+  per car with the plate, name, make and model, and whether it was seen before; for every
+  car, only cars that aren't yours, only yours, or only new plates.
 * **Optional training tool** for a UAE-specific OCR model that also predicts the emirate.
 
 ## Supported plates

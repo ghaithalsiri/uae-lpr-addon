@@ -53,6 +53,15 @@ configuration:
   vehicle_model:
     name: Body type and car appearance
     description: Run a small model once per car (about 10 ms on the CPU) to detect the body type and recognise your cars by their look.
+  notify_entity:
+    name: Notify entity or service
+    description: Send a message for each car, e.g. notify.waha_me (WhatsApp) or notify.mobile_app_phone. Empty turns notifications off.
+  notify_for:
+    name: Notify for
+    description: "others: every car except your trusted plates; all: every car; mine: only your trusted plates; new: plates seen for the first time."
+  notify_cooldown:
+    name: Notification cooldown (minutes)
+    description: Don't notify again for the same plate within this time (a car moving around in the driveway).
   known_plates:
     name: Known plates
     description: 'Trusted plates, e.g. plate: "DXB A 12345", name: "My car". You can also add them in the web UI.'

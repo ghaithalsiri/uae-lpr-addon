@@ -63,6 +63,7 @@ class Processor:
         # Body type and appearance: one small model run per car (optional).
         self.vehicle_model = vehicle_model if vehicle_model and vehicle_model.available else None
         self.gallery = AppearanceGallery()
+        self.notifier = None  # set by main when notifications are configured
         for r in storage.appearance_samples():
             self.gallery.add(Plate(r["code"] or "", r["number"] or "", r["emirate"] or UNKNOWN).key,
                              from_blob(r["appearance"]))
