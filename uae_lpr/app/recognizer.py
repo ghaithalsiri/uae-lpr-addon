@@ -211,6 +211,22 @@ class Recognizer:
             finally:
                 self.alpr.ocr = current
 
+    def read_text(self, crop: np.ndarray) -> tuple[str, float] | None:
+        """The OCR's plain read of a picture (no code or number fixes): text and the
+        lowest character confidence. For reading the parts of a plate on their own."""
+        if crop.size == 0 or crop.shape[0] < 6 or crop.shape[1] < 6:
+            return None
+        if crop.shape[1] < 160:
+            scale = 160 / crop.shape[1]
+            crop = cv2.resize(crop, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
+        with self._lock:
+            res = self.alpr.ocr.predict(crop)
+        if res is None or not res.text:
+            return None
+        confs = res.confidence if isinstance(res.confidence, list) else [float(res.confidence)]
+        confs = [float(c) for c in confs[: len(res.text)]] or [0.0]
+        return res.text, min(confs)
+
     def _ocr(self, crop: np.ndarray, left_context: np.ndarray | None = None
              ) -> tuple[str, float, list[float], str | None, float] | None:
         if crop.size == 0 or crop.shape[0] < 8 or crop.shape[1] < 16:

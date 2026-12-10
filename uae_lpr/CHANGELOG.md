@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.6.2
+- **Training: add a public UAE dataset.** Choose a Roboflow dataset exported as a YOLOv8 zip
+  (e.g. UAE Car Plates, about 600 plates, CC BY 4.0) in the Training tab. Its boxes mark the
+  emirate, the code and the number, not the text, so the add-on reads each plate. Roboflow
+  stretched the photos to a square, so each plate is read at several widths and in three ways:
+  the number alone, the whole plate, and the code enlarged beside the number. Plates where most
+  reads agree are added; the others are listed to check and save, or skip.
+  - Brightness copies of one photo are imported once, and a second import of the same
+    dataset skips what it already has. **Remove the imported plates** takes them out.
+  - Live cars come first: the import waits while a car is being read.
+  - The training set download names the dataset's source in `ATTRIBUTION.txt`.
+
 ## 0.6.1
 - **Unsure reads are sent about 15 seconds after the car arrives, not 3 minutes later.**
   An unsure read (e.g. only the number was read and two of your cars share it) was sent

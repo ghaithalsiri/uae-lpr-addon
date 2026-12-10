@@ -47,6 +47,17 @@ class TrainStub:
         self.loaded.append(model)
         return "A12345"  # the trained model reads the code
 
+    def read_text(self, crop):
+        """Pictures are painted: 200 = the code "A", 100 = the number 12345, 60 = a
+        number the OCR isn't sure of."""
+        if (crop == 60).any():
+            return "12346", 0.1
+        if (crop == 200).any():
+            return "A12345", 0.95
+        if (crop == 100).any():
+            return "12345", 0.95
+        return None
+
     def read_with(self, ocr, image):
         return self._read(ocr or self.text, image)
 
@@ -202,3 +213,113 @@ def test_emirate_guess_for_a_letter_code(proc):
     assert rid and t._plate(plate_picture(), "K31642")["guess"]["emirate"] == "SHJ"  # your usual emirate
     proc.s.raw["default_emirate"] = "DXB"
     assert t._plate(plate_picture(), "K31642")["guess"] == {"emirate": "DXB", "code": "K", "number": "31642"}
+
+
+# ------------------------------------------------------ Roboflow dataset import
+NAMES = ['Abu Dhabi', 'Ajman', 'Dubai', 'Fujairah', 'Plate Code', 'Plate Number',
+         'Ras El Khaima', 'Sharjah', 'Umm Al Quwain']
+
+
+def yolo(cls, x1, y1, x2, y2, size=640):
+    return f"{cls} {(x1 + x2) / 2 / size} {(y1 + y2) / 2 / size} {(x2 - x1) / size} {(y2 - y1) / size}"
+
+
+def roboflow_zip(path, names=NAMES):
+    good = np.full((640, 640, 3), 130, np.uint8)
+    good[300:340, 300:420] = 100   # the number
+    good[300:340, 230:260] = 200   # the code
+    good[270:295, 300:420] = 30    # "DUBAI"
+    unsure = np.full((640, 640, 3), 130, np.uint8)
+    unsure[400:440, 200:320] = 60
+    labels_good = "\n".join([yolo(5, 300, 300, 420, 340), yolo(4, 230, 300, 260, 340), yolo(2, 300, 270, 420, 295)])
+    png = lambda img: cv2.imencode(".png", img)[1].tobytes()  # noqa: E731
+    with zipfile.ZipFile(path, "w") as zf:
+        zf.writestr("data.yaml", "train: ../train/images\nnc: 9\nnames: %r\nroboflow:\n  license: CC BY 4.0\n"
+                    "  url: https://universe.roboflow.com/example/uae-plates/dataset/1\n" % names)
+        for copy in ("aaa", "bbb"):  # two brightness copies of one photo
+            zf.writestr(f"train/images/car1_jpg.rf.{copy}.png", png(good))
+            zf.writestr(f"train/labels/car1_jpg.rf.{copy}.txt", labels_good)
+        zf.writestr("valid/images/car2_jpg.rf.ccc.png", png(unsure))
+        zf.writestr("valid/labels/car2_jpg.rf.ccc.txt", yolo(5, 200, 400, 320, 440))
+        zf.writestr("test/images/car3_jpg.rf.ddd.png", png(unsure))
+        zf.writestr("test/labels/car3_jpg.rf.ddd.txt", yolo(7, 10, 10, 100, 40))  # only "Sharjah"
+    return path
+
+
+def wait_import(t):
+    import time
+    for _ in range(200):
+        if t.importing["state"] != "running":
+            return t.importing
+        time.sleep(0.05)
+    raise AssertionError("import didn't finish")
+
+
+def test_roboflow_roles_and_grouping():
+    from app import roboflow
+    assert [roboflow.class_role(n) for n in NAMES] == [
+        "AUH", "AJM", "DXB", "FUJ", "code", "number", "RAK", "SHJ", "UAQ"]
+    assert roboflow.source_key("train/images/IMG_12_jpg.rf.9f8e.jpg") == "IMG_12_jpg"
+    roles = [roboflow.class_role(n) for n in NAMES]
+    text = "\n".join([yolo(5, 100, 100, 200, 130), yolo(4, 60, 100, 85, 130), yolo(2, 100, 80, 200, 98),
+                      yolo(5, 450, 500, 560, 530), yolo(4, 410, 500, 435, 530), yolo(7, 450, 480, 560, 498)])
+    plates = roboflow.group_plates(roboflow.parse_labels(text, roles, 640, 640))
+    assert [(p.emirate, round(p.code.x1)) for p in plates] == [("DXB", 60), ("SHJ", 410)]
+
+
+def test_roboflow_import(proc, tmp_path):
+    from app.training import Training
+    t = Training(proc)
+    st = t.start_import(roboflow_zip(tmp_path / "ds.zip"))
+    assert st["photos"] == 3 and st["copies"] == 1
+    st = wait_import(t)
+    assert (st["state"], st["added"], st["check"], st["no_plate"]) == ("done", 1, 1, 1)
+    assert not (tmp_path / "ds.zip").exists()  # the upload is deleted once read
+    rows = [r for r in t.rows() if r["source"] == "roboflow"]
+    assert [(r["emirate"], r["code"], r["number"]) for r in rows] == [("DXB", "A", "12345")]
+    (check,) = t.to_check()
+    assert check["number"] == "" and len(t.rows()) == 1  # a guess is left for you to type
+    t.confirm(check["id"], "SHJ", "2", "12346")
+    assert len(t.rows()) == 2 and t.summary()["imported"] == 2 and t.summary()["to_check"] == 0
+    with pytest.raises(KeyError):
+        t.confirm(check["id"], "SHJ", "2", "12346")
+    z = zipfile.ZipFile(io.BytesIO(t.dataset_zip()))
+    assert "universe.roboflow.com/example" in z.read("ATTRIBUTION.txt").decode()
+
+    again = t.start_import(roboflow_zip(tmp_path / "ds.zip"))
+    assert again["photos"] == 0 and again["already"] == 3
+    wait_import(t)
+    assert t.remove_imported() == 2 and t.rows() == []
+
+
+def test_roboflow_zip_without_plate_text_is_refused(proc, tmp_path):
+    from app.training import Training
+    t = Training(proc)
+    with pytest.raises(ValueError, match="only whole plates"):
+        t.start_import(roboflow_zip(tmp_path / "p.zip", names=["plate"]))
+    (tmp_path / "x.zip").write_bytes(b"not a zip")
+    with pytest.raises(ValueError, match="Not a zip"):
+        t.start_import(tmp_path / "x.zip")
+
+
+async def test_roboflow_import_upload(proc, client, tmp_path):
+    import asyncio
+    import aiohttp
+    form = aiohttp.FormData()
+    form.add_field("zip", roboflow_zip(tmp_path / "up.zip").read_bytes(), filename="UAE.v3.yolov8.zip",
+                   content_type="application/zip")
+    r = await client.post("/api/training/roboflow", data=form)
+    assert r.status == 200 and (await r.json())["photos"] == 3
+    for _ in range(100):
+        s = await (await client.get("/api/training")).json()
+        if s["importing"]["state"] != "running":
+            break
+        await asyncio.sleep(0.05)
+    assert s["imported"] == 1 and s["to_check"] == 1
+    (c,) = await (await client.get("/api/training/check")).json()
+    bad = await client.post(f"/api/training/check/{c['id']}", json={"emirate": "DXB", "code": "A", "number": "0"})
+    assert bad.status == 400
+    ok = await client.post(f"/api/training/check/{c['id']}", json={"emirate": "DXB", "code": "B", "number": "12346"})
+    assert ok.status == 200
+    removed = await (await client.delete("/api/training/roboflow")).json()
+    assert removed["removed"] == 2

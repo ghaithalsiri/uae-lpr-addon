@@ -74,6 +74,11 @@ Everything is in the **Training** tab:
    registered plates, and camera photos you upload in the tab. The add-on finds the plates in a
    photo; check and save each one, or drag a box around a plate it missed. About 300 pictures
    make a good model.
+   **Add a public UAE dataset** imports a Roboflow dataset exported as **YOLOv8** zip whose
+   classes mark the emirate, `Plate Code` and `Plate Number` (e.g. UAE Car Plates on Roboflow
+   Universe, CC BY 4.0). The add-on reads each plate (at several widths, the code enlarged beside
+   the number); plates whose reads agree are added, the others wait in the tab to be checked.
+   A dataset whose boxes mark only whole plates is refused: it has no text to learn from.
 2. **Download the training set** (`uae_lpr_dataset.zip`). About one plate in seven is marked
    for testing (`split` = `val` in `metadata.csv`) and never trained on.
 3. **Train** on Google Colab with `notebooks/train_uae_ocr.ipynb` (the tab links to it; free

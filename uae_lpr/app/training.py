@@ -23,6 +23,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from . import roboflow
 from .recognizer import encode_jpeg
 from .uae_plates import EMIRATES, UNKNOWN, normalize
 
@@ -32,6 +33,8 @@ MODEL_FILE, CONFIG_FILE = "uae_ocr.onnx", "uae_ocr_plate_config.yaml"
 GOOD_SIZE = 300  # samples for a useful model; fewer still train, with more synthetic help
 MAX_PENDING = 20  # uploaded photos waiting to be labelled
 MAX_PHOTO_PIXELS = 40_000_000
+CHECK = "roboflow-check"  # an imported plate whose text wasn't sure: checked in the Training tab
+TRAINED_SOURCES = ("upload", "roboflow")
 
 
 def split_of(code: str, number: str) -> str:
@@ -62,6 +65,7 @@ class Training:
         self._pending: dict[str, dict] = {}
         self._lock = threading.Lock()
         self.candidate: dict | None = None  # the uploaded model and its test results
+        self.importing: dict | None = None  # progress of a Roboflow dataset import
 
     # ------------------------------------------------------------ the set
     def rows(self) -> list[dict]:
@@ -74,11 +78,13 @@ class Training:
                             "code": r["code"] or "", "number": r["number"], "source": "read",
                             "raw_ocr": r["raw_text"] or "", "camera": r["camera"] or ""})
         for t in self.storage.training_samples():
+            if t["source"] not in TRAINED_SOURCES:
+                continue  # an imported plate still to be checked
             path = self.storage.training_path(t["id"])
             if path.exists():
                 out.append({"path": path, "name": f"images/u{t['id']}.jpg", "emirate": t["emirate"] or UNKNOWN,
-                            "code": t["code"] or "", "number": t["number"], "source": "upload",
-                            "raw_ocr": "", "camera": "upload"})
+                            "code": t["code"] or "", "number": t["number"], "source": t["source"],
+                            "raw_ocr": "", "camera": t["source"]})
         for r in out:
             r["split"] = split_of(r["code"], r["number"])
         return out
@@ -88,11 +94,14 @@ class Training:
         by_emirate: dict[str, int] = {}
         for r in rows:
             by_emirate[r["emirate"]] = by_emirate.get(r["emirate"], 0) + 1
-        uploads = self.storage.training_samples(limit=60)
+        uploads = self.storage.training_samples(limit=60, source="upload")
+        counts = self.storage.training_counts()
         return {
             "total": len(rows), "good_size": GOOD_SIZE,
             "from_reads": sum(r["source"] == "read" for r in rows),
             "uploads": sum(r["source"] == "upload" for r in rows),
+            "imported": counts.get("roboflow", 0), "to_check": counts.get(CHECK, 0),
+            "importing": self.importing,
             "plates": len({(r["code"], r["number"]) for r in rows}),
             "test_pictures": sum(r["split"] == "val" for r in rows),
             "by_emirate": by_emirate,
@@ -117,6 +126,10 @@ class Training:
                 ocr_w.writerow([r["name"], f"{r['code']}{r['number']}"])
                 meta_w.writerow([r["name"], r["emirate"], r["code"], r["number"], r["raw_ocr"],
                                  r["source"], r["camera"], r["split"]])
+            if any(r["source"] == "roboflow" for r in self.rows()):
+                urls = self.storage.get_setting("roboflow_sources", []) or []
+                zf.writestr("ATTRIBUTION.txt", "Some pictures come from public Roboflow datasets "
+                            "(see each dataset's licence, e.g. CC BY 4.0):\n" + "\n".join(urls) + "\n")
             zf.writestr("annotations.csv", ocr_csv.getvalue())
             zf.writestr("metadata.csv", meta_csv.getvalue())
         return buf.getvalue()
@@ -190,6 +203,113 @@ class Training:
                 raise KeyError("This photo has expired: upload it again")
             jpeg = pend["crops"][int(index)]
         return self.storage.add_training_sample(jpeg, emirate, code, number)
+
+    # ------------------------------------------------- public datasets
+    def start_import(self, zip_path: Path) -> dict:
+        """Import a Roboflow YOLO export (see roboflow.py) in the background. Each photo is
+        imported once (its brightness copies are skipped, and so is a second import)."""
+        with self._lock:
+            if self.importing and self.importing["state"] == "running":
+                raise ValueError("An import is already running")
+        try:
+            zf = zipfile.ZipFile(zip_path)
+            roles, pairs = roboflow.scan_zip(zf)
+        except zipfile.BadZipFile as exc:
+            zip_path.unlink(missing_ok=True)
+            raise ValueError("Not a zip file") from exc
+        except Exception:
+            zip_path.unlink(missing_ok=True)
+            raise
+        done = set(self.storage.get_setting("roboflow_imported", []) or [])
+        photos: dict[str, tuple[str, str]] = {}
+        for img, label in pairs:
+            photos.setdefault(roboflow.source_key(img), (img, label))
+        todo = [(k, v) for k, v in photos.items() if k not in done]
+        self.importing = {"state": "running", "photos": len(todo), "done": 0, "added": 0, "check": 0,
+                          "no_plate": 0, "copies": len(pairs) - len(photos),
+                          "already": len(photos) - len(todo), "error": ""}
+        self._remember_source(zf)
+        threading.Thread(target=self._import, args=(zf, zip_path, roles, todo, done),
+                         daemon=True, name="import").start()
+        return self.importing
+
+    def _remember_source(self, zf: zipfile.ZipFile) -> None:
+        import yaml
+        try:
+            name = next(n for n in zf.namelist() if n.endswith("data.yaml"))
+            url = ((yaml.safe_load(zf.read(name)) or {}).get("roboflow") or {}).get("url")
+        except Exception:  # noqa: BLE001
+            return
+        urls = self.storage.get_setting("roboflow_sources", []) or []
+        if url and url not in urls:
+            self.storage.set_setting("roboflow_sources", urls + [str(url)])
+
+    def _import(self, zf, zip_path: Path, roles, todo, done: set) -> None:
+        st = self.importing
+        try:
+            for i, (key, (img_name, label_name)) in enumerate(todo):
+                waited = 0.0
+                while self.p.busy() and waited < 60:  # cars first
+                    time.sleep(0.5)
+                    waited += 0.5
+                self._import_photo(zf, roles, img_name, label_name, st)
+                done.add(key)
+                st["done"] = i + 1
+                if i % 25 == 24:
+                    self.storage.set_setting("roboflow_imported", sorted(done))
+            st["state"] = "done"
+            log.info("Imported a Roboflow dataset: %d plate(s) added, %d to check, %d photo(s) "
+                     "without a readable plate", st["added"], st["check"], st["no_plate"])
+        except Exception as exc:  # noqa: BLE001
+            log.exception("Importing the dataset failed")
+            st.update(state="failed", error=str(exc)[:200])
+        finally:
+            self.storage.set_setting("roboflow_imported", sorted(done))
+            zf.close()
+            zip_path.unlink(missing_ok=True)
+
+    def _import_photo(self, zf, roles, img_name: str, label_name: str, st: dict) -> None:
+        try:
+            img = _decode(zf.read(img_name))
+        except ValueError:
+            st["no_plate"] += 1
+            return
+        boxes = roboflow.parse_labels(zf.read(label_name).decode("utf-8", "replace"), roles,
+                                      img.shape[1], img.shape[0])
+        plates = roboflow.group_plates(boxes)
+        if not plates:
+            st["no_plate"] += 1
+        for part in plates:
+            r = roboflow.read_plate(self.p.recognizer.read_text, img, part)
+            crop = roboflow.plate_crop(img, part)
+            if crop.size == 0:
+                continue
+            source = "roboflow" if r["sure"] else CHECK
+            try:
+                emirate, code, number = check_label(r["emirate"], r["code"], r["number"])
+            except ValueError:
+                emirate, code, number, source = r["emirate"], r["code"], r["number"], CHECK
+            self.storage.add_training_sample(encode_jpeg(crop, 92), emirate, code, number, source)
+            st["added" if source == "roboflow" else "check"] += 1
+
+    def to_check(self, limit: int = 12) -> list[dict]:
+        rows = self.storage.training_samples(limit=limit, source=CHECK)
+        return [{k: t[k] for k in ("id", "emirate", "code", "number")} for t in rows]
+
+    def confirm(self, sample_id: int, emirate: str, code: str, number: str) -> None:
+        emirate, code, number = check_label(emirate, code, number)
+        if not self.storage.update_training_sample(sample_id, CHECK, emirate=emirate, code=code,
+                                                   number=number, source="roboflow"):
+            raise KeyError("Already checked or removed")
+
+    def remove_imported(self) -> int:
+        if self.importing and self.importing["state"] == "running":
+            raise ValueError("Wait for the import to finish")
+        n = self.storage.delete_training_source(("roboflow", CHECK))
+        self.storage.set_setting("roboflow_imported", [])
+        self.storage.set_setting("roboflow_sources", [])
+        self.importing = None
+        return n
 
     # -------------------------------------------------------------- models
     def try_model(self, onnx: bytes, config: bytes) -> dict:

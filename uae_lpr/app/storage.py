@@ -435,9 +435,29 @@ class Storage:
         self.training_path(sid).write_bytes(jpeg)
         return sid
 
-    def training_samples(self, limit: int | None = None) -> list[dict]:
-        sql = "SELECT * FROM training_samples ORDER BY id DESC"
-        return self._query(sql + (" LIMIT ?" if limit else ""), (limit,) if limit else ())
+    def training_samples(self, limit: int | None = None, source: str | None = None) -> list[dict]:
+        sql, args = "SELECT * FROM training_samples", []
+        if source:
+            sql, args = sql + " WHERE source=?", [source]
+        sql += " ORDER BY id DESC" + (" LIMIT ?" if limit else "")
+        return self._query(sql, tuple(args + ([limit] if limit else [])))
+
+    def training_counts(self) -> dict[str, int]:
+        return {r["source"]: r["n"] for r in self._query(
+            "SELECT source, COUNT(*) n FROM training_samples GROUP BY source")}
+
+    def update_training_sample(self, sample_id: int, was_source: str, **fields) -> bool:
+        """Change a sample that is still from ``was_source``; False if it isn't (any more)."""
+        cols = ", ".join(f"{k}=?" for k in fields)
+        return bool(self._exec(f"UPDATE training_samples SET {cols} WHERE id=? AND source=?",
+                               (*fields.values(), int(sample_id), was_source)).rowcount)
+
+    def delete_training_source(self, sources: tuple[str, ...]) -> int:
+        rows = self._query("SELECT id FROM training_samples WHERE source IN (%s)"
+                           % ",".join("?" * len(sources)), sources)
+        for r in rows:
+            self.delete_training_sample(r["id"])
+        return len(rows)
 
     def delete_training_sample(self, sample_id: int) -> bool:
         gone = self._exec("DELETE FROM training_samples WHERE id=?", (int(sample_id),)).rowcount

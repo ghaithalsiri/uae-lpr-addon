@@ -63,7 +63,7 @@ The panel draws each read in its emirate's design, with its logo: Dubai's DUBAI 
 red logo, Sharjah's name, Ajman's flag and red AJMAN, Umm Al Quwain's blue logo, Fujairah's
 calligraphy, and Ras Al Khaimah's stacked calligraphy on a white plate.
 
-![Plate designs](docs/images/emirates.png?v=0.6.1)
+![Plate designs](docs/images/emirates.png?v=0.6.2)
 
 Your registered plates always keep the emirate you gave them. Night (infrared) pictures have no
 colour, so the red marks only help in daylight. Set `default_emirate` for plates with no other
@@ -88,21 +88,21 @@ The panel has eight tabs:
 **Review.** Confirm, fix, reject or delete each read. Every answer teaches the recogniser. Each
 read shows the car's model, colour and body type, and when it arrived and left (`Arrived 8:30 → left 9:18 (48 min)`).
 
-![Review tab](docs/images/review.png?v=0.6.1)
+![Review tab](docs/images/review.png?v=0.6.2)
 
 **Fixing a read.** Set the emirate, code and number, make it one of your cars (trusted), and
 add the car's make and model, colour and notes, straight from Review or History.
 
-![Fixing a read](docs/images/review_fix.png?v=0.6.1)
+![Fixing a read](docs/images/review_fix.png?v=0.6.2)
 
 **Live.** Watch a camera live, with the last plate read on it underneath.
 
-![Live tab](docs/images/live.png?v=0.6.1)
+![Live tab](docs/images/live.png?v=0.6.2)
 
 **Visits.** Every car that came, day by day: when it arrived, when it left and how long it stayed.
 Tick *only my cars* for your own cars' comings and goings; click a row to open the read.
 
-![Visits tab](docs/images/visits.png?v=0.6.1)
+![Visits tab](docs/images/visits.png?v=0.6.2)
 
 **My cars.** Your own (trusted) cars as cards: the latest picture of each, its name, make and
 model, colour, body type and notes, its last visit, how often it came, and whether its look
@@ -110,7 +110,7 @@ is learned yet. **✎ Edit** changes the name and details in place; **＋ Add a 
 new one; **Remove** stops trusting it. The gate box shows each car at the gate and whether it
 opened, or why not, and has an **Open gate now** button.
 
-![My cars tab](docs/images/mycars.png?v=0.6.1)
+![My cars tab](docs/images/mycars.png?v=0.6.2)
 
 **Gate settings** (in My cars). Pick the gate from your Home Assistant entities: covers,
 switches, lights, buttons, locks or scripts, gates and garage doors first, with search. A
@@ -121,33 +121,33 @@ and the rules. Then tick **🚪 Opens the gate** on the cars that may open it. W
 message each time the gate opens*, a short "🚪 Gate opened" text goes where your notifications
 go (WhatsApp through WAHA, or your notify entity).
 
-![Gate settings](docs/images/gate_settings.png?v=0.6.1)
+![Gate settings](docs/images/gate_settings.png?v=0.6.2)
 
 **Search.** Find reads by plate, name, car model, colour, body type or notes, and filter by car
 colour, body type and emirate (Review and History).
 
-![Searching History](docs/images/search.png?v=0.6.1)
+![Searching History](docs/images/search.png?v=0.6.2)
 
 **Plates.** Trusted plates (yours, used for gates) and learned plates (used only to correct
 spelling). **Seen** shows how often each plate came and when it was last seen. **✎ Edit** a
 plate to set its name, make and model, colour and notes; they show on every read of that plate
 and are sent to Home Assistant.
 
-![Plates tab](docs/images/plates.png?v=0.6.1)
+![Plates tab](docs/images/plates.png?v=0.6.2)
 
 **Learning.** Accuracy over time, where notifications go (with a **Send test** button), the inference device, **your cars by their look** (how many
 pictures of each car the appearance model has learned, and which are recognised), the plate design and sample count of each
 emirate, learned character confusions, and storage (clear saved
 pictures, delete old reads).
 
-![Learning tab](docs/images/learning.png?v=0.6.1)
+![Learning tab](docs/images/learning.png?v=0.6.2)
 
 **Storage and pictures** (in Learning). How many pictures are saved and how much space they
 and the database use. Clear saved pictures (older than 7, 30, 90 days, or all) without losing
 the reads or anything learned, or delete old reads. `picture_days` clears old pictures
 automatically.
 
-![Storage and pictures](docs/images/storage.png?v=0.6.1)
+![Storage and pictures](docs/images/storage.png?v=0.6.2)
 
 **Notifications.** One message per car on WhatsApp with the car's picture (through your WAHA
 add-on), or as text to the Home Assistant app or any notify entity: the plate, camera and
@@ -157,7 +157,7 @@ A read the add-on isn't sure of is sent too, marked *⚠️ Unsure read*, about 
 car arrives (also when it parks and stays). In the **Learning** tab,
 **Last cars and what was sent** shows each car and why it was or wasn't sent.
 
-![Notification](docs/images/notification.png?v=0.6.1)
+![Notification](docs/images/notification.png?v=0.6.2)
 
 **Training.** Train an OCR model on your own cameras: it learns your plates, the small Dubai
 code letter and your camera angle. Its pictures are the reads you confirmed or corrected, full
@@ -185,6 +185,22 @@ at your cameras (Frigate snapshots, Live tab screenshots, phone photos), check e
 press **Save**; drag a box around a plate it didn't find. **✓ Correct** and **Fix** in Review add
 pictures too. 50+ pictures train a first model, about 300 a good one. Many different cars, night
 pictures and plates showing the small code letter help most.
+
+**Add a public UAE dataset (optional).** A Roboflow dataset that marks each plate's emirate,
+code and number, such as [UAE Car Plates](https://universe.roboflow.com/uaeplates/uae-car-plates)
+(about 600 plates, CC BY 4.0), adds hundreds of plates at once:
+
+1. On the dataset's page press **Download Dataset → Download dataset → Continue**, choose the
+   format **YOLOv8** (under TXT) and **Download zip to computer**. A free Roboflow account is needed.
+2. In **Training → Add a public UAE dataset**, choose the zip. It is read on Home Assistant in a few
+   minutes; live cars are read first.
+3. Plates whose reads agree are added. The others are listed below it: correct the text and press
+   **Save**, or **Skip**. **Remove the imported plates** takes them all out again.
+
+The dataset only marks *where* the code and number are, so the add-on reads them: at several
+widths (Roboflow stretched the photos to a square), and the code enlarged beside the number.
+Brightness copies of the same photo are imported once, and a dataset imported twice is skipped.
+Your own camera photos still matter most: they teach your cameras, angles and night light.
 
 **On Colab:**
 
@@ -221,12 +237,12 @@ runtime** ends it now). Prefer your own PC? `pip install "fast-plate-ocr[train,o
 
 </details>
 
-![Training tab](docs/images/training.png?v=0.6.1)
+![Training tab](docs/images/training.png?v=0.6.2)
 
 **Test image.** Upload a car picture to see what the add-on finds, without Frigate: the plate, the
 car's colour and body type, which of your cars it looks like, and its make and model. Nothing is saved.
 
-![Test image tab](docs/images/test_image.png?v=0.6.1)
+![Test image tab](docs/images/test_image.png?v=0.6.2)
 
 <sub>Screenshots and plate drawings use made-up plate numbers; the car photo is a sample image with its
 plate replaced and the cars around it blurred. The logos are simplified drawings,
@@ -255,7 +271,7 @@ Use the **official Add-on Store** (not HACS: HACS is for integrations, not add-o
 4. Start the add-on and open the **Log**. A healthy start looks like this:
 
    ```
-   UAE Plate Recognition 0.6.1
+   UAE Plate Recognition 0.6.2
    Loaded 2 known plates, 0 learned aliases, 0 emirate samples
    Running models on: openvino-cpu+gpu
    Body type and car appearance: on (CPU, once per car)
@@ -355,6 +371,7 @@ uae_lpr/                 the add-on
     recognizer.py        plate detector + OCR (fast-alpr), device selection, Abu Dhabi code box
     platefix.py          straightening plates, reading the small Dubai code letter
     training.py          Training tab: labelled photos, the training set, testing and switching models
+    roboflow.py          importing a public Roboflow dataset (YOLO boxes of the emirate, code and number)
     processor.py         per-event pipeline, trust rules, publishing, learning from reviews
     notify.py            notifications: WhatsApp with picture (WAHA) or any HA notify entity
     gate.py              opens your gate for the cars you choose

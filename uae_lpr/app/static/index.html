@@ -828,7 +828,7 @@ async function renderTraining() {
     built-in model misses. Its training pictures are the reads you confirmed or corrected, full reads of your registered plates,
     and camera photos you add here.</p>
     <div class="stats">
-      <div class="stat"><b>${t.total}</b><span>training pictures (${t.from_reads} from reads, ${t.uploads} uploaded)</span></div>
+      <div class="stat"><b>${t.total}</b><span>training pictures (${t.from_reads} from reads, ${t.uploads} uploaded${t.imported ? `, ${t.imported} imported` : ""})</span></div>
       <div class="stat"><b>${t.plates}</b><span>different plates</span></div>
       <div class="stat"><b>${t.test_pictures}</b><span>kept aside to test a trained model</span></div>
       <div class="stat"><b>${t.custom_active ? "Yours" : "Built-in"}</b><span>OCR model in use: ${esc(t.model)}</span></div>
@@ -849,6 +849,16 @@ async function renderTraining() {
       <div>${esc(EMIRATES[u.emirate] || "Unknown")} ${esc(u.code)} ${esc(u.number)}</div>
       <button class="btn danger" data-tdel="${u.id}" title="Remove from the training set">🗑</button></figure>`).join("")}</div>` : ""}
 
+    <h2>Add a public UAE dataset</h2>
+    <p class="hint">A Roboflow dataset that marks each plate's emirate, code and number, such as
+    <a href="https://universe.roboflow.com/uaeplates/uae-car-plates" target="_blank" rel="noopener">UAE Car Plates</a> (CC BY 4.0).
+    On Roboflow choose <b>Download dataset → YOLOv8 → Download zip</b>, then choose the zip here. The add-on reads every plate,
+    the code beside the number; plates it reads clearly are added, the others are listed below for you to check.</p>
+    <div class="toolbar"><input type="file" id="tzip" accept=".zip,application/zip">
+      ${t.imported || t.to_check ? `<button class="btn danger" id="tunimport">Remove the imported plates</button>` : ""}</div>
+    <div id="timport">${importHtml(t)}</div>
+    <div id="tcheck" class="labels"></div>
+
     <h2>Train the model</h2>
     <div class="steps">
       <div class="step"><b class="n">1</b><a class="btn" href="api/dataset.zip" style="text-decoration:none">⬇ Download the training set</a>
@@ -864,6 +874,14 @@ async function renderTraining() {
       <button class="btn" id="tbuiltin">Back to the built-in model</button></p>` : ""}
   </div>`;
   $("#tfiles").onchange = (e) => trainingPhotos([...e.target.files]);
+  $("#tzip").onchange = (e) => e.target.files[0] && importDataset(e.target.files[0]);
+  if ($("#tunimport")) $("#tunimport").onclick = async () => {
+    if (!confirm(`Remove the ${t.imported + t.to_check} imported plate(s) from the training set?`)) return;
+    try { const r = await api("api/training/roboflow", { method: "DELETE" }); toast(`Removed ${r.removed}`); renderTraining(); }
+    catch (err) { toast(errText(err)); }
+  };
+  if (t.importing && t.importing.state === "running") watchImport();
+  if (t.to_check) checkList();
   $("#tmodel").onchange = (e) => tryModel([...e.target.files]);
   $("#view").querySelectorAll("[data-tdel]").forEach(b => b.onclick = async () => {
     await api(`api/training/samples/${b.dataset.tdel}`, { method: "DELETE" }); renderTraining();
@@ -872,6 +890,79 @@ async function renderTraining() {
     const r = await post("api/training/model/builtin"); toast(`Using ${r.model}`); renderTraining();
   };
   bindCandidate();
+}
+
+function importHtml(t) {
+  const s = t.importing;
+  let h = "";
+  if (s && s.state === "running") {
+    const pct = Math.round(100 * s.done / Math.max(1, s.photos));
+    h = `<p class="hint">Reading the dataset: ${s.done} of ${s.photos} photos (${s.added} plates added, ${s.check} to check)…</p>
+      <div class="bar"><i style="width:${pct}%"></i></div>`;
+  } else if (s && s.state === "failed") {
+    h = `<p class="hint">The import stopped: ${esc(s.error)}</p>`;
+  } else if (s && s.state === "done") {
+    h = `<p class="hint">Imported ${s.photos} photo(s): ${s.added} plate(s) added, ${s.check} to check below${
+      s.no_plate ? `, ${s.no_plate} without a plate` : ""}${s.copies ? `; ${s.copies} brightness copies skipped` : ""}${
+      s.already ? `; ${s.already} imported before` : ""}.</p>`;
+  }
+  if (t.to_check) h += `<p class="hint"><b>${t.to_check}</b> imported plate(s) to check: correct the text if needed and save, or skip.</p>`;
+  return h;
+}
+
+async function importDataset(file) {
+  const box = $("#timport");
+  const fd = new FormData(); fd.append("zip", file, file.name);
+  const xhr = new XMLHttpRequest();
+  xhr.open("POST", "api/training/roboflow");
+  xhr.setRequestHeader("X-UAE-LPR", "1");
+  xhr.upload.onprogress = (e) => {
+    if (e.lengthComputable) box.innerHTML = `<p class="hint">Uploading ${esc(file.name)}: ${Math.round(100 * e.loaded / e.total)}%</p>
+      <div class="bar"><i style="width:${Math.round(100 * e.loaded / e.total)}%"></i></div>`;
+  };
+  xhr.onload = () => {
+    let d = {}; try { d = JSON.parse(xhr.responseText); } catch { /* not JSON */ }
+    if (xhr.status !== 200) { box.innerHTML = `<p class="hint">${esc(d.error || xhr.statusText || "Upload failed")}</p>`; return; }
+    renderTraining();
+  };
+  xhr.onerror = () => { box.innerHTML = `<p class="hint">Upload failed: check the connection and try again</p>`; };
+  xhr.send(fd);
+}
+
+let importTimer = null;
+function watchImport() {
+  clearTimeout(importTimer);
+  importTimer = setTimeout(async () => {
+    if (!$("#timport")) return;  // left the Training tab
+    const t = await api("api/training");
+    if (t.importing && t.importing.state === "running") { $("#timport").innerHTML = importHtml(t); watchImport(); }
+    else renderTraining();
+  }, 2000);
+}
+
+async function checkList() {
+  const box = $("#tcheck");
+  box.innerHTML = "";
+  for (const s of await api("api/training/check")) {
+    const el = document.createElement("div"); el.className = "label";
+    el.innerHTML = `<img src="api/training/image/${s.id}" alt=""><select class="f-em">${emirateOptions(s.emirate)}</select>
+      <input class="f-code" placeholder="code" value="${esc(s.code || "")}" maxlength="2">
+      <input class="f-num" placeholder="number" value="${esc(s.number || "")}" inputmode="numeric" maxlength="5">
+      <button class="btn primary">Save</button><button class="btn" data-skip>Skip</button>`;
+    $("button.primary", el).onclick = async () => {
+      try {
+        await post(`api/training/check/${s.id}`, { emirate: $(".f-em", el).value,
+          code: $(".f-code", el).value, number: $(".f-num", el).value });
+        el.remove(); toast("Saved to the training set");
+        if (!box.children.length) renderTraining();
+      } catch (err) { toast(errText(err)); }
+    };
+    $("[data-skip]", el).onclick = async () => {
+      await api(`api/training/samples/${s.id}`, { method: "DELETE" }); el.remove();
+      if (!box.children.length) renderTraining();
+    };
+    box.append(el);
+  }
 }
 
 function candidateHtml(c) {

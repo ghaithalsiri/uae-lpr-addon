@@ -21,6 +21,7 @@ from .uae_plates import EMIRATES, UNKNOWN, Plate, is_valid_number, normalize, pa
 from .vehicle import COLOURS
 
 log = logging.getLogger(__name__)
+IMPORT_MAX = 1024 * 1024 * 1024  # a Roboflow dataset zip
 STATIC = Path(__file__).parent / "static"
 INGRESS_GATEWAY = "172.30.32.2"  # Home Assistant's ingress proxy
 MAX_TEST_PIXELS = 40_000_000
@@ -384,6 +385,49 @@ def build_app(processor: Processor, run_in_thread) -> web.Application:
                                                          files.get("yaml", b"")))
         except ValueError as exc:
             return _bad(exc)
+
+    @routes.post("/api/training/roboflow")
+    async def training_import(req):
+        """A Roboflow dataset zip (often over 64 MB): streamed to disk, then imported."""
+        reader = await req.multipart()
+        field = await reader.next()
+        if field is None:
+            return _bad("Choose the dataset zip")
+        path = p.storage.data_dir / "dataset_import.zip"
+        size = 0
+        with open(path, "wb") as f:
+            while chunk := await field.read_chunk(1 << 20):
+                size += len(chunk)
+                if size > IMPORT_MAX:
+                    f.close()
+                    path.unlink(missing_ok=True)
+                    return _bad("The zip is larger than 1 GB")
+                f.write(chunk)
+        try:
+            return web.json_response(await run_in_thread(training.start_import, path))
+        except ValueError as exc:
+            return _bad(exc)
+
+    @routes.delete("/api/training/roboflow")
+    async def training_import_remove(_):
+        try:
+            return web.json_response({"removed": await run_in_thread(training.remove_imported)})
+        except ValueError as exc:
+            return _bad(exc)
+
+    @routes.get("/api/training/check")
+    async def training_check(_):
+        return web.json_response(await run_in_thread(training.to_check))
+
+    @routes.post("/api/training/check/{sid}")
+    async def training_confirm(req):
+        body = await req.json()
+        try:
+            await run_in_thread(training.confirm, int(req.match_info["sid"]), body.get("emirate"),
+                                body.get("code"), body.get("number"))
+        except (KeyError, ValueError, TypeError) as exc:
+            return _bad(exc.args[0] if isinstance(exc, KeyError) else exc)
+        return web.json_response({"ok": True})
 
     @routes.post("/api/training/model/activate")
     async def training_activate(_):
