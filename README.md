@@ -173,6 +173,53 @@ plate, you check and save it (or drag a box around a plate it missed). Then:
 
 About 300 pictures make a good model; fewer still train, with more help from the generated plates.
 
+<details>
+<summary><b>Training on free Google Colab, step by step</b></summary>
+
+Colab's free plan is enough: no payment card, only a Google account. It has daily GPU limits;
+one training run fits easily. A computer is easiest.
+
+**Before you start, collect pictures.** In **Training → Add camera photos**, add photos of cars
+at your cameras (Frigate snapshots, Live tab screenshots, phone photos), check each plate and
+press **Save**; drag a box around a plate it didn't find. **✓ Correct** and **Fix** in Review add
+pictures too. 50+ pictures train a first model, about 300 a good one. Many different cars, night
+pictures and plates showing the small code letter help most.
+
+**On Colab:**
+
+1. In **Training**, press **⬇ Download the training set** (`uae_lpr_dataset.zip`).
+2. Press **Open the training notebook in Google Colab ↗** and sign in to Google.
+3. **Runtime → Change runtime type → T4 GPU → Save.** Without the GPU, training takes hours.
+4. **Runtime → Run all.** If Colab says the notebook isn't from Google, press **Run anyway**.
+5. The install takes 2–4 minutes and prints **✅ GPU ready**. If it prints **⚠️ No GPU found**,
+   do step 3 again and **Run all** again.
+6. At **Choose Files**, pick `uae_lpr_dataset.zip`.
+7. Training prints one line per pass, about 20–40 minutes in all, and stops early when the model
+   stops improving. Keep the browser tab open: Colab disconnects idle tabs.
+8. At the end the browser downloads `uae_ocr.onnx` and `uae_ocr_plate_config.yaml` (allow
+   several downloads if asked). If nothing downloads: 📁 on the left → `uae_model` → ⋮ →
+   **Download** for each file.
+
+**Back in the add-on:**
+
+1. In **Training**, step 3, choose **both files together** (Ctrl or Cmd).
+2. Both models read the test plates kept out of training; the scores are shown side by side.
+3. **Switch to the trained model** only if yours reads more plates exactly. **Back to the
+   built-in model** undoes it at any time.
+
+| Problem | Fix |
+|---|---|
+| "Usage limit reached" | Try again the next day |
+| Each line takes minutes | The GPU isn't on: step 3, then **Run all** |
+| Your model scores lower than the current one | Add more pictures, especially of plates it gets wrong, and train again |
+| An error in a cell | Send a screenshot of it in an issue |
+
+Your pictures are deleted from Colab when the session ends (**Runtime → Disconnect and delete
+runtime** ends it now). Prefer your own PC? `pip install "fast-plate-ocr[train,onnx]==1.1.0"`, then
+`python tools/train_uae_ocr.py uae_lpr_dataset.zip --out uae_model`.
+
+</details>
+
 ![Training tab](docs/images/training.png?v=0.6.0)
 
 **Test image.** Upload a car picture to see what the add-on finds, without Frigate: the plate, the
