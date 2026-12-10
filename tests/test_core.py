@@ -401,6 +401,40 @@ def test_unsure_read_and_no_plate_still_reach_the_notifier(pipeline):
     assert proc.notifier.notes == [("gate", "skipped", "a car was seen but no plate was read")]
 
 
+def test_unsure_read_of_a_parked_car_is_sent_without_waiting_for_the_end(pipeline):
+    # A parked car never ends its Frigate event: its unsure read must not wait for the
+    # 180-second sweep. It goes out once, early; the later end adds no second message.
+    proc, rec, published = pipeline
+    proc.notifier = FakeNotifier()
+    proc.publishers.append(proc.notifier)
+    rec.queue = [("Q7", 0.2)]
+    proc.add_image("evp", "gate", "car", IMG)
+    started = proc.events["evp"].started
+    assert proc.unsure_due(15, now=started + 5) == []
+    assert proc.unsure_due(15, now=started + 16) == ["evp"]
+    proc.notify_unsure("evp")
+    (r,) = proc.notifier.calls
+    assert r["unsure"] and r["event_id"] == "evp" and r["read_id"]
+    assert "evp" in proc.events  # still open: a later frame can still be sure
+    assert proc.unsure_due(15, now=started + 30) == []
+    proc.notify_unsure("evp")
+    read_id = r["read_id"]
+    proc.end_event("evp")
+    assert all(c["read_id"] == read_id for c in proc.notifier.calls)  # one stored read
+    assert not published
+
+
+def test_number_shared_by_two_of_your_cars_is_not_first_time_seen(pipeline):
+    proc, rec, published = pipeline
+    proc.knowledge.add_known(KnownPlate(Plate("B", "12345", "DXB"), "Car 2", "user"))
+    rec.queue = [("12345", 0.95)] * 3
+    for _ in range(3):
+        proc.add_image("evn", "gate", "car", IMG)
+    proc.end_event("evn")
+    r = published[-1]
+    assert r["possible"] and not r["first_visit"]
+
+
 def test_state_survives_restart(pipeline, tmp_path):
     proc, rec, published = pipeline
     rec.queue = [("X9Z77", 0.9)] * 3

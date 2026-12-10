@@ -46,6 +46,7 @@ class EventState:
     body_type: str | None = None
     body_confidence: float = 0.0
     appearance: np.ndarray | None = None
+    unsure_sent: bool = False  # an early "unsure read" message went out (car still there)
 
 
 class Processor:
@@ -237,6 +238,27 @@ class Processor:
         for event_id in stale:
             self.end_event(event_id, swept=True)
 
+    def unsure_due(self, after: float, now: float | None = None) -> list[str]:
+        """Events with a read that is still not confident ``after`` seconds after the car
+        was seen: a parked car never ends its event, so don't wait for the end."""
+        if after <= 0:
+            return []
+        now = time.time() if now is None else now
+        with self._lock:
+            events = list(self.events.values())
+        return [st.event_id for st in events
+                if st.published_key is None and not st.unsure_sent
+                and now - st.started >= after and st.voter.result() is not None]
+
+    def notify_unsure(self, event_id: str) -> None:
+        """Send the best read so far as an unsure read (stored for review too). The
+        event stays open: a later frame can still publish the plate when it's sure."""
+        st = self.events.get(event_id)
+        if st is None or st.published_key is not None or st.unsure_sent:
+            return
+        st.unsure_sent = True
+        self._maybe_publish(st, final=True, learn=False)
+
     # ============================================================ deciding
     def resolve(self, vote: Vote, features: list[float] | None = None,
                 frames: list[FrameRead] | None = None, appearance: np.ndarray | None = None) -> dict:
@@ -366,12 +388,21 @@ class Processor:
         return out
 
     def _visits(self, result: dict, now: float) -> dict:
-        """Earlier visits of this plate: for "first time seen" automations."""
-        v = self.storage.visits(Plate(result["code"], result["number"], result["emirate"]), before=now)
-        return {"arrived": now, "visits_before": v["visits"], "last_visit": v["last"],
-                "first_visit": v["visits"] == 0}
+        """Earlier visits of this plate: for "first time seen" automations. When the read
+        could be one of several of your cars, count their visits: it is not a new car."""
+        plates = [Plate(result["code"], result["number"], result["emirate"])]
+        if result.get("possible"):
+            plates = [kp.plate for kp in self.knowledge.plates_with_number(result["number"])] or plates
+        visits, last = 0, None
+        for plate in plates:
+            v = self.storage.visits(plate, before=now)
+            visits += v["visits"]
+            if v["last"] and (last is None or v["last"] > last):
+                last = v["last"]
+        return {"arrived": now, "visits_before": visits, "last_visit": last,
+                "first_visit": visits == 0 and not result.get("possible")}
 
-    def _maybe_publish(self, st: EventState, final: bool) -> None:
+    def _maybe_publish(self, st: EventState, final: bool, learn: bool = True) -> None:
         vote = st.voter.result()
         if vote is None:
             return
@@ -413,10 +444,11 @@ class Processor:
                       vehicle_colour=st.vehicle_colour, body_type=st.body_type,
                       **self._visits(result, st.started))
         result.update(self._plate_details(result))
-        if final and self.s.auto_learn and vote.match and vote.match.via in ("exact", "alias") \
+        learn = final and learn
+        if learn and self.s.auto_learn and vote.match and vote.match.via in ("exact", "alias") \
                 and result["emirate"] != UNKNOWN and crop_frame.features:
             self.classifier.add(crop_frame.features, result["emirate"])  # self-training
-        if final and self.s.auto_learn and result["known"] and result["match"] in ("exact", "alias"):
+        if learn and self.s.auto_learn and result["known"] and result["match"] in ("exact", "alias"):
             self.gallery.add(result["key"], st.appearance)  # your car's look, learned
         should_publish = confident and (
             result["known"] or result["seen_before"] or self.s.publish_unknown_plates)
@@ -433,7 +465,7 @@ class Processor:
                     pub(result, crop_frame.crop_jpeg or st.vehicle_jpeg)
                 except Exception:  # noqa: BLE001
                     log.exception("publisher failed")
-        elif final and not confident:
+        elif final and not confident and not (st.unsure_sent and learn):
             log.info("%s [%s] low-confidence read %s (%.2f) kept for review", st.camera,
                      st.event_id, result["display"], result["confidence"])
         if final and st.published_key is None and self.notifier is not None \

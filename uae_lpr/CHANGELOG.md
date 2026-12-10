@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.1
+- **Unsure reads are sent about 15 seconds after the car arrives, not 3 minutes later.**
+  An unsure read (e.g. only the number was read and two of your cars share it) was sent
+  when the car's visit ended; a car that parks never ends its event, so it waited for the
+  180-second timeout. It now goes out `follow_car_seconds` + 5 seconds after the car was
+  seen, and the event stays open so a later picture can still publish the plate.
+- **"First time seen" is no longer shown** for a number that could be one of your cars:
+  the visits of all the plates it could be are counted.
+
 ## 0.6.0
 - **Training tab: train your own UAE OCR model.**
   - **Add camera photos:** upload photos from your cameras or phone; the add-on finds each plate

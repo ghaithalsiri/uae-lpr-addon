@@ -299,12 +299,22 @@ class Bridge:
             due.append(event_id)
         return due
 
+    def unsure_after(self) -> float:
+        """Seconds to wait before an unsure read is sent while the car is still there."""
+        follow = float(self.s.raw.get("follow_car_seconds", 10) or 0)
+        return max(follow, 5.0) + 5.0
+
     def _follower(self) -> None:
+        tick = 0
         while True:
             time.sleep(0.2)
+            tick += 1
             try:
                 for event_id in self.follow_due():
                     self._enqueue_frame(event_id)
+                if tick % 5 == 0:  # once a second
+                    for event_id in self.p.unsure_due(self.unsure_after()):
+                        self._enqueue(("unsure", event_id))
             except Exception:  # noqa: BLE001
                 log.exception("Following cars failed")
 
@@ -356,6 +366,9 @@ class Bridge:
                         self._active.pop(job[1], None)
                         self._queued.discard(job[1])
                     self.p.end_event(job[1], ended=job[2] if len(job) > 2 else None)
+                    continue
+                if job[0] == "unsure":
+                    self.p.notify_unsure(job[1])
                     continue
                 event_id = job[1]
                 if not self.p.wants_frame(event_id):

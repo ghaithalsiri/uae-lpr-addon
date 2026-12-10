@@ -360,8 +360,11 @@ seen before shows how often and when it was last here.
   sent (your car with `notify_for: others`, the cooldown, no plate read, or WAHA's error);
   the add-on log has the same lines (`Notification sent`, `Notification skipped`).
 * **Unsure reads are sent too**, marked *⚠️ Unsure read: check it in Review*: a car did
-  arrive even if its plate wasn't read well. A car whose plate wasn't read at all isn't
-  sent.
+  arrive even if its plate wasn't read well. It is sent `follow_car_seconds` + 5 seconds
+  (15 s by default) after the car was seen, without waiting for the car to leave: a car
+  that parks never ends its event. If a later picture reads the plate well, the plate is
+  still published (the gate, MQTT), but no second message is sent for the same visit.
+  A car whose plate wasn't read at all isn't sent.
 * The add-on calls Home Assistant through the Supervisor, so no token is needed. Messages
   sent through `notify_entity` are text only; use WAHA for the picture. For other conditions
   (only at night, only when away), use an automation on the `event` entity instead (see [Home Assistant entities](#home-assistant-entities)).
