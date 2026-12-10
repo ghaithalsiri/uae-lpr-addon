@@ -86,6 +86,31 @@ Everything is in the **Training** tab:
    side by side. **Switch to the trained model** takes effect at once and is kept across
    restarts; **Back to the built-in model** undoes it.
 
+#### Training on free Google Colab, step by step
+
+Colab's free plan is enough: no payment card, only a Google account. It has daily GPU limits;
+one training run fits easily.
+
+1. In the add-on's **Training** tab, press **⬇ Download the training set** and save
+   `uae_lpr_dataset.zip` (on a phone it goes to Downloads/Files).
+2. Press **Open the training notebook in Google Colab ↗** and sign in with your Google account.
+   A computer is easiest; a phone works in the browser in desktop mode.
+3. **Runtime → Change runtime type → T4 GPU → Save.** Without this, training takes hours.
+4. **Runtime → Run all.** Colab says the notebook isn't from Google: press **Run anyway**.
+5. The first cells install the trainer (2–4 minutes) and print **✅ GPU ready**. If it prints
+   **⚠️ No GPU found**, do step 3 again and **Run all** again.
+6. At **Upload the training set**, press **Choose Files** and pick `uae_lpr_dataset.zip`.
+7. Training runs, printing one line per epoch (about 20–40 minutes; it stops early when the
+   model stops improving). Keep the browser tab open; Colab disconnects idle tabs after a while.
+8. When it ends, the browser downloads `uae_ocr.onnx` and `uae_ocr_plate_config.yaml`. If it
+   asks, allow several downloads. Or open the 📁 folder icon on the left, `uae_model`, and
+   download both files from the ⋮ menu.
+9. Back in **Training**, at step 3 choose both files together and wait for the scores. Switch
+   only if your model reads more test plates exactly than the current one.
+
+If Colab says you have reached a usage limit, try again the next day. Your pictures are
+deleted when the Colab session ends (**Runtime → Disconnect and delete runtime** ends it now).
+
 The `custom_model` option still works for a model copied to `/share/uae_lpr/models/` by hand;
 a choice made in the Training tab takes precedence.
 
