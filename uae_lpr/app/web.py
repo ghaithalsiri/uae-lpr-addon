@@ -4,12 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import base64
-import csv
-import io
 import logging
 import os
 import time
-import zipfile
 from pathlib import Path
 
 import cv2
@@ -312,30 +309,92 @@ def build_app(processor: Processor, run_in_thread) -> web.Application:
             out.append(res)
         return web.json_response({"plates": out, "car": car})
 
+    from .training import Training
+    training = Training(p)
+    p.training = training
+
+    def _bad(exc: Exception):
+        return web.json_response({"error": str(exc)}, status=400)
+
     @routes.get("/api/dataset.zip")
     async def dataset(_):
-        """Verified crops in fast-plate-ocr's training format (see tools/train_uae_ocr.py)."""
-        buf = io.BytesIO()
-        rows = p.storage.verified_reads()
-        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
-            ocr_csv, meta_csv = io.StringIO(), io.StringIO()
-            ocr_w = csv.writer(ocr_csv)
-            meta_w = csv.writer(meta_csv)
-            ocr_w.writerow(["image_path", "plate_text"])
-            meta_w.writerow(["image_path", "emirate", "code", "number", "raw_ocr", "status", "camera"])
-            for r in rows:
-                path = p.storage.crop_path(r["id"], "plate")
-                if not path.exists():
-                    continue
-                name = f"images/{r['id']}.jpg"
-                zf.write(path, name)
-                ocr_w.writerow([name, f"{r['code'] or ''}{r['number']}"])
-                meta_w.writerow([name, r["emirate"], r["code"], r["number"], r["raw_text"],
-                                 r["status"], r["camera"]])
-            zf.writestr("annotations.csv", ocr_csv.getvalue())
-            zf.writestr("metadata.csv", meta_csv.getvalue())
-        return web.Response(body=buf.getvalue(), content_type="application/zip",
+        """The training set in fast-plate-ocr's format (see tools/train_uae_ocr.py)."""
+        data = await run_in_thread(training.dataset_zip)
+        return web.Response(body=data, content_type="application/zip",
                             headers={"Content-Disposition": "attachment; filename=uae_lpr_dataset.zip"})
+
+    @routes.get("/api/training")
+    async def training_summary(_):
+        return web.json_response(await run_in_thread(training.summary))
+
+    @routes.post("/api/training/upload")
+    async def training_upload(req):
+        reader = await req.multipart()
+        field = await reader.next()
+        data = await field.read(decode=False) if field else b""
+        try:
+            return web.json_response(await run_in_thread(training.upload, data))
+        except ValueError as exc:
+            return _bad(exc)
+
+    @routes.post("/api/training/crop")
+    async def training_crop(req):
+        body = await req.json()
+        try:
+            return web.json_response(await run_in_thread(training.crop, str(body.get("token")),
+                                                         list(body.get("box") or [])))
+        except (KeyError, ValueError, TypeError) as exc:
+            return _bad(exc.args[0] if isinstance(exc, KeyError) else exc)
+
+    @routes.post("/api/training/samples")
+    async def training_save(req):
+        body = await req.json()
+        try:
+            sid = await run_in_thread(training.save, str(body.get("token")), int(body.get("index", -1)),
+                                      body.get("emirate"), body.get("code"), body.get("number"))
+        except (KeyError, ValueError, TypeError) as exc:
+            return _bad(exc.args[0] if isinstance(exc, KeyError) else exc)
+        return web.json_response({"ok": True, "id": sid})
+
+    @routes.delete("/api/training/samples/{sid}")
+    async def training_delete(req):
+        ok = p.storage.delete_training_sample(int(req.match_info["sid"]))
+        return web.json_response({"ok": ok})
+
+    @routes.get("/api/training/image/{sid}")
+    async def training_image(req):
+        path = p.storage.training_path(int(req.match_info["sid"]))
+        if not path.exists():
+            raise web.HTTPNotFound()
+        return web.FileResponse(path, headers={"Cache-Control": "max-age=86400"})
+
+    @routes.post("/api/training/model")
+    async def training_model(req):
+        files: dict[str, bytes] = {}
+        reader = await req.multipart()
+        while (field := await reader.next()) is not None:
+            name = (field.filename or "").lower()
+            data = await field.read(decode=False)
+            if name.endswith(".onnx"):
+                files["onnx"] = data
+            elif name.endswith((".yaml", ".yml")):
+                files["yaml"] = data
+        try:
+            return web.json_response(await run_in_thread(training.try_model, files.get("onnx", b""),
+                                                         files.get("yaml", b"")))
+        except ValueError as exc:
+            return _bad(exc)
+
+    @routes.post("/api/training/model/activate")
+    async def training_activate(_):
+        try:
+            return web.json_response({"model": await run_in_thread(training.activate)})
+        except ValueError as exc:
+            return _bad(exc)
+
+    @routes.post("/api/training/model/builtin")
+    async def training_builtin(_):
+        return web.json_response({"model": await run_in_thread(training.use_builtin)})
 
     # SECURITY: under the Supervisor, only Home Assistant's ingress proxy may talk
     # to us. It authenticates the user; other add-ons on the internal network
@@ -362,7 +421,7 @@ def build_app(processor: Processor, run_in_thread) -> web.Application:
         resp.headers.setdefault("Referrer-Policy", "no-referrer")
         return resp
 
-    app = web.Application(middlewares=[guard], client_max_size=20 * 1024 * 1024)
+    app = web.Application(middlewares=[guard], client_max_size=64 * 1024 * 1024)
     app.add_routes(routes)
     add_live_routes(app, p)
     return app

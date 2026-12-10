@@ -52,7 +52,7 @@ configuration:
     description: "auto = Intel GPU via OpenVINO if present, else OpenVINO on CPU, else plain CPU. Falls back automatically. (The Coral stays with Frigate.)"
   custom_model:
     name: Use custom UAE OCR model
-    description: Load a fine-tuned .onnx + .yaml from /share/uae_lpr/models/ (see the Learning tab).
+    description: Load a fine-tuned .onnx + .yaml from /share/uae_lpr/models/ (the Training tab switches models without this option).
   vehicle_model:
     name: Body type and car appearance
     description: Run a small model once per car (about 10 ms on the CPU) to detect the body type and recognise your cars by their look.

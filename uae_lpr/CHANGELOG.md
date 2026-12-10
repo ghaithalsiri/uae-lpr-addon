@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.6.0
+- **Training tab: train your own UAE OCR model.**
+  - **Add camera photos:** upload photos from your cameras or phone; the add-on finds each plate
+    and what it reads, you check and save it, or drag a box around a plate it missed.
+  - **Training set:** your uploads, the reads you confirmed or corrected, and the newest full
+    reads of your registered plates, with progress towards a good size. About one plate in
+    seven is kept aside to test a trained model.
+  - **Google Colab notebook** (`notebooks/train_uae_ocr.ipynb`): upload the training set, run all
+    cells on a free GPU, download the model. `tools/train_uae_ocr.py` does the same on a PC.
+  - **Try a trained model:** upload `uae_ocr.onnx` and its `.yaml`; the current and the new model
+    read the test pictures and both scores are shown. **Switch to the trained model** takes effect
+    at once with no restart, and **Back to the built-in model** undoes it.
+- The training set download now includes uploaded photos and full reads of your registered
+  plates, and marks the test pictures.
+
 ## 0.5.8
 - **The small code letter on Dubai-style plates is read:** the generic OCR reads the big
   number and skips the small letter under DUBAI, more so on a tilted plate. When only a

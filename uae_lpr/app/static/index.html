@@ -116,6 +116,23 @@
   .live .badge { position: absolute; top: 10px; left: 10px; background: rgba(0,0,0,.6); color: #fff; font-size: 12px; padding: 3px 9px; border-radius: 99px; }
   .live .badge.on::before { content: "●"; color: #e53935; margin-right: 5px; }
   .live .last { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  .train .bar { height: 10px; background: var(--line); border-radius: 99px; overflow: hidden; max-width: 520px; }
+  .train .bar i { display: block; height: 100%; background: var(--accent); }
+  .train .steps { display: grid; gap: 10px; max-width: 760px; }
+  .train .step { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .train .step b.n { width: 24px; height: 24px; border-radius: 50%; background: var(--chip); display: inline-flex; align-items: center; justify-content: center; }
+  .photo { position: relative; display: inline-block; max-width: 100%; touch-action: none; user-select: none; }
+  .photo img { max-width: 100%; max-height: 420px; display: block; border-radius: 8px; }
+  a.btn { font: inherit; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--text); text-decoration: none; display: inline-block; }
+  .photo .box { position: absolute; border: 2px solid var(--accent); background: rgba(59,130,246,.15); pointer-events: none; }
+  .label { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .label .f-code { width: 70px; text-transform: uppercase; } .label .f-num { width: 110px; }
+  .label img { max-width: 220px; max-height: 90px; border-radius: 6px; background: #000; }
+  .label.saved { opacity: .55; }
+  .thumbs { display: flex; flex-wrap: wrap; gap: 10px; }
+  .thumbs figure { margin: 0; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 6px; font-size: 12px; text-align: center; }
+  .thumbs img { width: 150px; height: 60px; object-fit: contain; background: #000; border-radius: 4px; display: block; }
+  table.score td:nth-child(n+2) { text-align: center; }
   #toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #222; color: #fff; padding: 9px 16px; border-radius: 8px; opacity: 0; transition: opacity .2s; pointer-events: none; }
   #toast.show { opacity: 1; }
 </style>
@@ -131,6 +148,7 @@
     <button data-tab="mycars">My cars</button>
     <button data-tab="known">Plates</button>
     <button data-tab="learning">Learning</button>
+    <button data-tab="training">Training</button>
     <button data-tab="test">Test image</button>
   </nav>
 </header>
@@ -695,13 +713,12 @@ async function renderLearning() {
       ${s.top_confusions.map(c => `<tr><td><code>${esc(c.ocr)}</code></td><td><code>${esc(c.truth)}</code></td><td>${c.count}</td></tr>`).join("") || `<tr><td colspan=3 class="empty">None yet</td></tr>`}
     </tbody></table>
     <h2>Train a UAE-specific OCR model</h2>
-    <p class="hint">After a few hundred verified reads, download the dataset and fine-tune a custom OCR model with
-    <code>tools/train_uae_ocr.py</code> on a PC (a GPU helps). Then copy the resulting <code>.onnx</code> and <code>.yaml</code> to
-    <code>/share/uae_lpr/models/</code> and enable <code>custom_model</code> in the add-on options.</p>
-    <a class="btn" href="api/dataset.zip" style="text-decoration:none;display:inline-block">⬇ Download training dataset</a>
+    <p class="hint">See the <a href="#" id="totraining">Training</a> tab: add camera photos, download the training set,
+    train on Google Colab and switch to your model.</p>
     <h3 id="storage">Storage and pictures</h3>
     <div id="storagebox"><p class="hint">Measuring…</p></div>`;
   renderStorage();
+  $("#totraining").onclick = (e) => { e.preventDefault(); tab = "training"; render(); };
 }
 
 const mb = (b) => b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.round(b / 1e3)} KB`;
@@ -799,6 +816,162 @@ function renderTest() {
   };
 }
 
+// ---------------------------------------------------------------- training
+const COLAB = "https://colab.research.google.com/github/ghaithalsiri/uae-lpr-addon/blob/main/notebooks/train_uae_ocr.ipynb";
+async function renderTraining() {
+  const t = await api("api/training");
+  const fill = Math.min(100, Math.round(100 * t.total / t.good_size));
+  const ems = Object.entries(t.by_emirate).sort((a, b) => b[1] - a[1])
+    .map(([k, n]) => `<span class="chip">${esc(EMIRATES[k] || "Unknown")} ${n}</span>`).join(" ");
+  $("#view").innerHTML = `<div class="train">
+    <p class="hint">Teach the add-on your plates: a UAE model trained on your own cameras reads codes and tilted plates the
+    built-in model misses. Its training pictures are the reads you confirmed or corrected, full reads of your registered plates,
+    and camera photos you add here.</p>
+    <div class="stats">
+      <div class="stat"><b>${t.total}</b><span>training pictures (${t.from_reads} from reads, ${t.uploads} uploaded)</span></div>
+      <div class="stat"><b>${t.plates}</b><span>different plates</span></div>
+      <div class="stat"><b>${t.test_pictures}</b><span>kept aside to test a trained model</span></div>
+      <div class="stat"><b>${t.custom_active ? "Yours" : "Built-in"}</b><span>OCR model in use: ${esc(t.model)}</span></div>
+    </div>
+    <div class="bar" title="${t.total} of about ${t.good_size}"><i style="width:${fill}%"></i></div>
+    <p class="hint">${t.total >= t.good_size ? "Enough pictures for a good model. More still helps, especially of plates it gets wrong."
+      : `About ${t.good_size} pictures make a good model; ${t.good_size - t.total} to go. You can train sooner: the training adds
+         synthetic UAE plates, but it learns your cameras from your pictures.`} ${ems}</p>
+
+    <h2>Add camera photos</h2>
+    <p class="hint">Photos of cars or plates from your cameras (Frigate snapshots, screenshots or phone photos). The add-on finds the
+    plates; check each one, correct it, and save. If a plate isn't found, drag a box around it on the photo.
+    Photos you add stay on Home Assistant.</p>
+    <div class="toolbar"><input type="file" id="tfiles" accept="image/*" multiple></div>
+    <div id="tphotos"></div>
+    ${t.recent_uploads.length ? `<h2>Uploaded pictures (${t.uploads})</h2><div class="thumbs">${t.recent_uploads.map(u => `<figure>
+      <img src="api/training/image/${u.id}" loading="lazy" alt="">
+      <div>${esc(EMIRATES[u.emirate] || "Unknown")} ${esc(u.code)} ${esc(u.number)}</div>
+      <button class="btn danger" data-tdel="${u.id}" title="Remove from the training set">🗑</button></figure>`).join("")}</div>` : ""}
+
+    <h2>Train the model</h2>
+    <div class="steps">
+      <div class="step"><b class="n">1</b><a class="btn" href="api/dataset.zip" style="text-decoration:none">⬇ Download the training set</a>
+        <span class="hint">uae_lpr_dataset.zip</span></div>
+      <div class="step"><b class="n">2</b><a class="btn" href="${COLAB}" target="_blank" rel="noopener" style="text-decoration:none">Open the training notebook in Google Colab ↗</a>
+        <span class="hint">Free GPU. Upload the zip there and run all cells: about 20–40 minutes. It gives back two files.
+        On a PC: <code>tools/train_uae_ocr.py</code>.</span></div>
+      <div class="step"><b class="n">3</b><span>Upload <code>uae_ocr.onnx</code> and <code>uae_ocr_plate_config.yaml</code>:</span>
+        <input type="file" id="tmodel" accept=".onnx,.yaml,.yml" multiple></div>
+    </div>
+    <div id="tcand">${t.candidate ? candidateHtml(t.candidate) : ""}</div>
+    ${t.custom_active ? `<p class="hint">Plates are read with your trained model.
+      <button class="btn" id="tbuiltin">Back to the built-in model</button></p>` : ""}
+  </div>`;
+  $("#tfiles").onchange = (e) => trainingPhotos([...e.target.files]);
+  $("#tmodel").onchange = (e) => tryModel([...e.target.files]);
+  $("#view").querySelectorAll("[data-tdel]").forEach(b => b.onclick = async () => {
+    await api(`api/training/samples/${b.dataset.tdel}`, { method: "DELETE" }); renderTraining();
+  });
+  if ($("#tbuiltin")) $("#tbuiltin").onclick = async () => {
+    const r = await post("api/training/model/builtin"); toast(`Using ${r.model}`); renderTraining();
+  };
+  bindCandidate();
+}
+
+function candidateHtml(c) {
+  const row = (name, s) => `<tr><td>${name}</td><td><b>${s.plate_pct}%</b> (${s.right} of ${s.total})</td>
+    <td>${s.emirate_pct == null ? "–" : s.emirate_pct + "%"}</td>
+    <td class="hint">${s.misses.map(m => `${esc(m.want)} → ${esc(m.got)}`).join(" · ") || "none"}</td></tr>`;
+  const better = c.new.plate_pct >= c.current.plate_pct;
+  return `<h2>Trained model, tested</h2>
+    <p class="hint">Tested on ${c.pictures} picture(s) ${c.held_out ? "it was not trained on" :
+      "(all of your training pictures: download the training set again and retrain to keep test pictures aside)"}.</p>
+    <table class="score"><thead><tr><th>Model</th><th>Plates read exactly</th><th>Emirate right</th><th>Some misses (should be → read)</th></tr></thead>
+    <tbody>${row("Current", c.current)}${row("Your trained model", c.new)}</tbody></table>
+    <div class="toolbar" style="margin-top:10px"><button class="btn ${better ? "primary" : ""}" id="tactivate" ${better ? "" : "data-worse=1"}>Switch to the trained model</button>
+    <span class="hint">${better ? "It reads more plates exactly than the current model." :
+      "It reads fewer plates exactly than the current model: train longer or add pictures before switching."}</span></div>`;
+}
+function bindCandidate() {
+  const b = $("#tactivate"); if (!b) return;
+  b.onclick = async () => {
+    if (b.dataset.worse && !confirm("The trained model read fewer test plates exactly than the current one. Switch anyway?")) return;
+    b.disabled = true;
+    try { const r = await post("api/training/model/activate"); toast(`Now reading with ${r.model}`); renderTraining(); }
+    catch (err) { toast(errText(err)); b.disabled = false; }
+  };
+}
+const errText = (err) => { try { return JSON.parse(err.message).error; } catch { return err.message; } };
+
+async function tryModel(files) {
+  if (files.length < 2) { toast("Choose both files at once: the .onnx and the .yaml"); return; }
+  const fd = new FormData(); files.forEach(f => fd.append("file", f, f.name));
+  $("#tcand").innerHTML = `<div class="empty">Loading and testing the model…</div>`;
+  try { $("#tcand").innerHTML = candidateHtml(await api("api/training/model", { method: "POST", body: fd })); bindCandidate(); }
+  catch (err) { $("#tcand").innerHTML = `<div class="empty">${esc(errText(err))}</div>`; }
+}
+
+async function trainingPhotos(files) {
+  const box = $("#tphotos");
+  for (const f of files) {
+    const card = document.createElement("div"); card.className = "card"; card.style.marginBottom = "14px";
+    card.innerHTML = `<div class="hint">${esc(f.name)}: finding plates…</div>`;
+    box.append(card);
+    const fd = new FormData(); fd.append("image", f);
+    try { photoCard(card, await api("api/training/upload", { method: "POST", body: fd })); }
+    catch (err) { card.innerHTML = `<div class="hint">${esc(f.name)}: ${esc(errText(err))}</div>`; }
+  }
+}
+
+function labelRow(token, p) {
+  const g = p.guess || {};
+  const el = document.createElement("div"); el.className = "label";
+  el.innerHTML = `<img src="${p.crop}" alt=""><select class="f-em">${emirateOptions(g.emirate)}</select>
+    <input class="f-code" placeholder="code" value="${esc(g.code || "")}" maxlength="2">
+    <input class="f-num" placeholder="number" value="${esc(g.number || "")}" inputmode="numeric" maxlength="5">
+    <button class="btn primary">Save</button><button class="btn" data-skip>Skip</button>
+    <span class="hint">${p.ocr ? `OCR read “${esc(p.ocr)}”` : "OCR read nothing"}</span>`;
+  $("button.primary", el).onclick = async () => {
+    try {
+      await post("api/training/samples", { token, index: p.index, emirate: $(".f-em", el).value,
+        code: $(".f-code", el).value, number: $(".f-num", el).value });
+      el.classList.add("saved"); el.querySelectorAll("button,input,select").forEach(x => x.disabled = true);
+      toast("Saved to the training set");
+    } catch (err) { toast(errText(err)); }
+  };
+  $("[data-skip]", el).onclick = () => el.remove();
+  return el;
+}
+
+function photoCard(card, d) {
+  card.innerHTML = `<div class="photo"><img src="${d.photo}" alt="Uploaded photo" draggable="false"></div>
+    <div class="hint">${d.plates.length ? `${d.plates.length} plate(s) found. Check the plate, fix it if needed, and save.` : "No plate found."}
+    To add a plate, drag a box around it on the photo.</div><div class="labels"></div>`;
+  const labels = $(".labels", card);
+  d.plates.forEach(p => labels.append(labelRow(d.token, p)));
+  const wrap = $(".photo", card), img = $("img", wrap);
+  let start = null, rect = null;
+  const pos = (e) => { const r = img.getBoundingClientRect(); return [Math.max(0, Math.min(r.width, e.clientX - r.left)), Math.max(0, Math.min(r.height, e.clientY - r.top))]; };
+  wrap.onpointerdown = (e) => {
+    start = pos(e); wrap.setPointerCapture(e.pointerId);
+    rect = document.createElement("div"); rect.className = "box"; wrap.append(rect);
+  };
+  wrap.onpointermove = (e) => {
+    if (!start) return;
+    const [x, y] = pos(e);
+    Object.assign(rect.style, { left: Math.min(x, start[0]) + "px", top: Math.min(y, start[1]) + "px",
+      width: Math.abs(x - start[0]) + "px", height: Math.abs(y - start[1]) + "px" });
+  };
+  wrap.onpointerup = async (e) => {
+    if (!start) return;
+    const [x, y] = pos(e), s = d.width / img.getBoundingClientRect().width, a = start;
+    start = null;
+    const done = rect; setTimeout(() => done.remove(), 600);
+    if (Math.abs(x - a[0]) < 8 || Math.abs(y - a[1]) < 5) return;
+    try {
+      const p = await post("api/training/crop", { token: d.token,
+        box: [Math.min(x, a[0]) * s, Math.min(y, a[1]) * s, Math.max(x, a[0]) * s, Math.max(y, a[1]) * s] });
+      labels.append(labelRow(d.token, p));
+    } catch (err) { toast(errText(err)); }
+  };
+}
+
 // ---------------------------------------------------------------- live view
 let liveCam = null, liveTimers = [];
 function stopLive() {
@@ -857,6 +1030,7 @@ async function render() {
     if (tab === "mycars") await renderMyCars();
     if (tab === "learning") await renderLearning();
     if (tab === "test") renderTest();
+    if (tab === "training") await renderTraining();
     if (tab === "live") await renderLive();
   } catch (e) { $("#view").innerHTML = `<div class="empty">${esc(e.message)}</div>`; }
 }

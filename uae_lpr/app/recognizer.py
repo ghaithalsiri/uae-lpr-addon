@@ -130,6 +130,7 @@ class Recognizer:
                 log.warning("custom_model enabled but no .onnx + .yaml found in %s; "
                             "using %s", custom_model_dir, ocr_model)
         kwargs.setdefault("ocr_model", ocr_model)
+        self.builtin_model = ocr_model
         log.info("Loading detector %s and OCR %s", detector_model, self.model_name)
         plans = provider_plans(device, ort.get_available_providers(),
                                Path(GPU_DEVICE).exists(), cache_dir)
@@ -156,6 +157,7 @@ class Recognizer:
                 alpr.predict(np.zeros((384, 640, 3), np.uint8))
                 alpr.ocr.predict(np.full((64, 128, 3), 255, np.uint8))
                 self.alpr, self.device = alpr, name
+                self._ocr_providers = ocr_providers
                 remember(state, stamp, name)
                 break
             except Exception as exc:  # noqa: BLE001
@@ -166,6 +168,48 @@ class Recognizer:
         log.info("Running models on: %s", self.device)
         self._last_number = ""
         self._lock = threading.Lock()  # ONNX sessions are fine, but keep CPU use bounded
+
+    # ------------------------------------------------- switching OCR models
+    def load_ocr(self, model_path, config_path=None):
+        """An OCR model on the same device as the current one (not used yet)."""
+        from fast_alpr.default_ocr import DefaultOCR
+        kw = {"model_path": str(model_path), "config_path": str(config_path)} if config_path \
+            else {"hub_ocr_model": model_path}
+        ocr = DefaultOCR(providers=getattr(self, "_ocr_providers", None), **kw)
+        ocr.predict(np.full((64, 128, 3), 255, np.uint8))  # fails now rather than on a car
+        return ocr
+
+    def use_ocr(self, model_path, config_path) -> str:
+        """Read plates with your trained model from now on."""
+        ocr = self.load_ocr(model_path, config_path)
+        with self._lock:
+            self.alpr.ocr = ocr
+            self.model_name = f"custom:{Path(model_path).name}"
+        return self.model_name
+
+    def use_builtin(self) -> str:
+        ocr = self.load_ocr(self.builtin_model)
+        with self._lock:
+            self.alpr.ocr = ocr
+            self.model_name = self.builtin_model
+        return self.model_name
+
+    def read_with(self, ocr, image: np.ndarray) -> list[RawRead]:
+        """Read a plate picture with ``ocr`` (None: the current model), for testing a
+        trained model. The plate is found by the detector; a picture where it finds
+        none is read as one plate."""
+        with self._lock:
+            current = self.alpr.ocr
+            try:
+                if ocr is not None:
+                    self.alpr.ocr = ocr
+                reads = self._recognize(image, None, False, 0.1)
+                if not reads:
+                    h, w = image.shape[:2]
+                    reads = self._recognize(image, (0, 0, w, h), True, 0.1)
+                return reads
+            finally:
+                self.alpr.ocr = current
 
     def _ocr(self, crop: np.ndarray, left_context: np.ndarray | None = None
              ) -> tuple[str, float, list[float], str | None, float] | None:

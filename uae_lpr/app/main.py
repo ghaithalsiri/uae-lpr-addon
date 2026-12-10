@@ -44,9 +44,13 @@ def main() -> None:
     log.info("Loaded %d known plates, %d learned aliases, %d emirate samples",
              len(knowledge.known), len(knowledge.aliases), sum(classifier.counts().values()))
 
+    # Your trained model: switched on in the Training tab (kept in the database), or
+    # with the custom_model option for a model copied to /share/uae_lpr/models by hand.
+    choice = storage.get_setting("ocr")
+    use_custom = choice == "custom" or (choice is None and bool(settings.custom_model))
     recognizer = Recognizer(
         settings.ocr_model, settings.detector_model, float(settings.detector_threshold),
-        str(settings.custom_model_dir) if settings.custom_model else None,
+        str(settings.custom_model_dir) if use_custom else None,
         device=settings.inference_device, cache_dir=str(settings.data_dir / "openvino_cache"))
     vehicle_model = None
     if settings.vehicle_model:

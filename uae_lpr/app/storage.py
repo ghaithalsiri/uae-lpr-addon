@@ -50,6 +50,12 @@ CREATE TABLE IF NOT EXISTS aliases (
     emirate TEXT, code TEXT, number TEXT,
     count INTEGER DEFAULT 1, updated REAL
 );
+CREATE TABLE IF NOT EXISTS training_samples (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts REAL,
+    emirate TEXT, code TEXT, number TEXT,
+    source TEXT DEFAULT 'upload'          -- upload: a camera photo labelled in Training
+);
 CREATE TABLE IF NOT EXISTS confusions (
     ocr_char TEXT, true_char TEXT, count INTEGER,
     PRIMARY KEY (ocr_char, true_char)
@@ -62,6 +68,8 @@ class Storage:
         self.data_dir = Path(data_dir)
         self.crop_dir = self.data_dir / "crops"
         self.crop_dir.mkdir(parents=True, exist_ok=True)
+        self.training_dir = self.data_dir / "training"
+        self.training_dir.mkdir(parents=True, exist_ok=True)
         self._db = sqlite3.connect(self.data_dir / "uae_lpr.db", check_same_thread=False)
         self._db.row_factory = sqlite3.Row
         self._lock = threading.RLock()
@@ -245,6 +253,15 @@ class Storage:
 
     LOOK_SAMPLES = 30  # newest exact reads of each plate kept: the look of your cars
 
+    def training_reads(self) -> list[dict]:
+        """Reads that are OCR training data: the ones you confirmed or corrected, and the
+        newest full reads of registered plates (their text is known to be right)."""
+        return self._query(
+            "SELECT * FROM reads WHERE has_crop=1 AND (status IN ('confirmed','corrected') OR id IN "
+            "(SELECT id FROM (SELECT id, ROW_NUMBER() OVER (PARTITION BY emirate, code, number "
+            "ORDER BY ts DESC) AS rn FROM reads WHERE status='auto' AND match_via IN ('exact','alias')"
+            " AND has_crop=1) WHERE rn<=?)) ORDER BY ts", (self.LOOK_SAMPLES,))
+
     def _learning_ids(self) -> set[int]:
         """Unverified reads still learned from at each start: the newest exact (or alias)
         reads of each plate, which teach the look of your cars and the emirate designs."""
@@ -406,6 +423,26 @@ class Storage:
         self._exec("UPDATE known_plates SET make_model=?, colour=?, notes=?, "
                    "body_type=COALESCE(?, body_type) WHERE key=?",
                    (make_model, colour, notes, body_type, key))
+
+    # ------------------------------------------------------- training set
+    def training_path(self, sample_id: int) -> Path:
+        return self.training_dir / f"{int(sample_id)}.jpg"
+
+    def add_training_sample(self, jpeg: bytes, emirate: str, code: str, number: str,
+                            source: str = "upload") -> int:
+        sid = self._exec("INSERT INTO training_samples (ts, emirate, code, number, source) "
+                         "VALUES (?,?,?,?,?)", (time.time(), emirate, code, number, source)).lastrowid
+        self.training_path(sid).write_bytes(jpeg)
+        return sid
+
+    def training_samples(self, limit: int | None = None) -> list[dict]:
+        sql = "SELECT * FROM training_samples ORDER BY id DESC"
+        return self._query(sql + (" LIMIT ?" if limit else ""), (limit,) if limit else ())
+
+    def delete_training_sample(self, sample_id: int) -> bool:
+        gone = self._exec("DELETE FROM training_samples WHERE id=?", (int(sample_id),)).rowcount
+        self.training_path(sample_id).unlink(missing_ok=True)
+        return bool(gone)
 
     def get_setting(self, key: str, default=None):
         """A setting saved from the panel (JSON), or ``default``."""

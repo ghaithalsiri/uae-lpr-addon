@@ -68,14 +68,26 @@ Night (infrared) pictures have no colour, so step 1 only helps in daylight.
 
 ### Training your own UAE OCR model (optional, strongest)
 
-Once you have a few hundred verified reads:
+Everything is in the **Training** tab:
 
-1. Open **Learning → Download training dataset**.
-2. On a PC, run `tools/train_uae_ocr.py uae_lpr_dataset.zip --out uae_model` (in this
-   repository). It adds synthetic UAE-layout plates, trains an OCR model that also predicts
-   the emirate, and exports it to ONNX.
-3. Copy `uae_ocr.onnx` and `uae_ocr_plate_config.yaml` to `/share/uae_lpr/models/`.
-4. Turn on `custom_model` and restart the add-on.
+1. **Training pictures.** The reads you confirmed or corrected, the newest full reads of your
+   registered plates, and camera photos you upload in the tab. The add-on finds the plates in a
+   photo; check and save each one, or drag a box around a plate it missed. About 300 pictures
+   make a good model.
+2. **Download the training set** (`uae_lpr_dataset.zip`). About one plate in seven is marked
+   for testing (`split` = `val` in `metadata.csv`) and never trained on.
+3. **Train** on Google Colab with `notebooks/train_uae_ocr.ipynb` (the tab links to it; free
+   GPU, about 20–40 minutes), or on a PC:
+   `pip install "fast-plate-ocr[train,onnx]==1.1.0"` then
+   `python tools/train_uae_ocr.py uae_lpr_dataset.zip --out uae_model`. It adds generated UAE
+   plates, trains an OCR model that also predicts the emirate, and exports `uae_ocr.onnx` and
+   `uae_ocr_plate_config.yaml`.
+4. **Upload both files** in the tab. Both models read the test pictures and the scores are shown
+   side by side. **Switch to the trained model** takes effect at once and is kept across
+   restarts; **Back to the built-in model** undoes it.
+
+The `custom_model` option still works for a model copied to `/share/uae_lpr/models/` by hand;
+a choice made in the Training tab takes precedence.
 
 ## Home Assistant entities
 

@@ -6,8 +6,9 @@ Run this on a PC (a GPU helps but is not required), not on the Home Assistant bo
     pip install "fast-plate-ocr[train,onnx]==1.1.0"
     python train_uae_ocr.py uae_lpr_dataset.zip --out uae_model --synthetic 20000
 
-Then copy ``uae_model/uae_ocr.onnx`` and ``uae_model/uae_ocr_plate_config.yaml``
-to ``/share/uae_lpr/models/`` and enable ``custom_model`` in the add-on options.
+Then upload ``uae_model/uae_ocr.onnx`` and ``uae_model/uae_ocr_plate_config.yaml`` in the
+add-on's Training tab: it tests the model against the current one and switches to it.
+On Google Colab use notebooks/train_uae_ocr.ipynb instead (free GPU, nothing to install).
 
 The model learns two things at once:
 * the characters (category code + number), and
@@ -167,8 +168,8 @@ def _augment(img: np.ndarray, rng: random.Random) -> np.ndarray:
 
 
 # ------------------------------------------------------------------ data
-def load_real(dataset: Path, work: Path) -> list[tuple[str, str, str]]:
-    """Returns (image_path relative to work, plate_text, region)."""
+def load_real(dataset: Path, work: Path) -> list[tuple[str, str, str, str]]:
+    """Returns (image_path relative to work, plate_text, region, split)."""
     if dataset.suffix == ".zip":
         with zipfile.ZipFile(dataset) as zf:
             zf.extractall(work / "real")
@@ -185,7 +186,9 @@ def load_real(dataset: Path, work: Path) -> list[tuple[str, str, str]]:
             src = root / r["image_path"]
             if src.exists():
                 rel = src.relative_to(work) if src.is_relative_to(work) else src
-                rows.append((str(rel), text, region))
+                # The add-on picks the test plates ("val"): it tests the trained model on
+                # them, so they must never be trained on.
+                rows.append((str(rel), text, region, r.get("split") or ""))
     return rows
 
 
@@ -198,7 +201,7 @@ def write_csv(path: Path, rows: list[tuple[str, str, str]]) -> None:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("dataset", type=Path, help="uae_lpr_dataset.zip from the add-on (Learning tab)")
+    ap.add_argument("dataset", type=Path, help="uae_lpr_dataset.zip from the add-on (Training tab)")
     ap.add_argument("--out", type=Path, default=Path("uae_model"))
     ap.add_argument("--synthetic", type=int, default=20000, help="synthetic plates to add (0 = none)")
     ap.add_argument("--real-repeat", type=int, default=5,
@@ -216,12 +219,16 @@ def main() -> int:
 
     real = load_real(args.dataset.resolve(), work.resolve())
     print(f"Real verified crops: {len(real)}")
-    # Split by plate so the same car never appears in both train and validation.
-    plates = sorted({t for _, t, _ in real})
-    rng.shuffle(plates)
-    val_plates = set(plates[: max(1, len(plates) // 7)]) if len(plates) > 7 else set()
-    train = [r for r in real if r[1] not in val_plates] * args.real_repeat
-    val = [r for r in real if r[1] in val_plates]
+    if any(split for *_, split in real):
+        val_plates = {t for _, t, _, split in real if split == "val"}
+    else:  # a dataset from before 0.6.0: split by plate here
+        plates = sorted({t for _, t, _, _ in real})
+        rng.shuffle(plates)
+        val_plates = set(plates[: max(1, len(plates) // 7)]) if len(plates) > 7 else set()
+    # By plate, so the same car is never in both training and validation.
+    train = [r[:3] for r in real if r[1] not in val_plates] * args.real_repeat
+    val = [r[:3] for r in real if r[1] in val_plates]
+    print(f"Real plates kept for testing: {len(val_plates)} ({len(val)} pictures)")
 
     synth = []
     for i in range(args.synthetic):
@@ -278,9 +285,8 @@ def main() -> int:
     onnx = sorted(args.out.glob("*.onnx"), key=lambda p: p.stat().st_mtime)[-1]
     onnx.rename(args.out / "uae_ocr.onnx")
     shutil.copy(work / "plate_config.yaml", args.out / "uae_ocr_plate_config.yaml")
-    print(f"\nDone. Copy these two files to /share/uae_lpr/models/ on Home Assistant:\n"
-          f"  {args.out / 'uae_ocr.onnx'}\n  {args.out / 'uae_ocr_plate_config.yaml'}\n"
-          f"then enable 'custom_model' in the add-on options and restart it.")
+    print(f"\nDone. Upload these two files in the add-on's Training tab (Try a trained model):\n"
+          f"  {args.out / 'uae_ocr.onnx'}\n  {args.out / 'uae_ocr_plate_config.yaml'}")
     return 0
 
 
