@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.8
+- **The small code letter on Dubai-style plates is read:** the generic OCR reads the big
+  number and skips the small letter under DUBAI, more so on a tilted plate. When only a
+  number is read, the plate is now straightened, the letter is found left of the number,
+  enlarged and read again beside it. The letter is used only when the re-reads agree, are
+  confident, and read the same number. On test plates with a small code: 16 of 24 read in
+  full, up from 2 of 24. Costs about 50 ms, only on pictures where just a number was read.
+- **Tilted plates:** a number too long for a UAE plate (repeated digits, e.g. 7 digits for 5)
+  is read again from the straightened plate.
+
 ## 0.5.7
 - **Your cars told apart by their look are published at once:** when only the number is
   read and two of your cars share it, a read decided by the car's look used to wait for three

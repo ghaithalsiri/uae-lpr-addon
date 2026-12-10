@@ -24,6 +24,10 @@ Frigate (MQTT events) ──► frame from Frigate API ──► plate detector 
   are fixed by position (`O`→`0` in the number, `8`→`B` in a letter code).
 * **Abu Dhabi code box.** Generic models often skip the white-on-red category box. When a
   read has no code, the add-on rebuilds the plate as dark-on-light text and reads it again.
+* **Small code letter (Dubai-style plates).** Generic models read the big number and skip
+  the small letter under the emirate name, more so on a tilted plate. When only a number is
+  read, the plate is straightened, the letter left of the number is enlarged and read again
+  beside the number. It is used only when the re-reads agree and are confident.
 * **Voting.** Several frames per vehicle are read and the strongest result wins. Frigate's
   built-in LPR text (0.16+) counts as extra evidence.
 * **Fast publishing for gates.** A registered plate is published on the first frame. An

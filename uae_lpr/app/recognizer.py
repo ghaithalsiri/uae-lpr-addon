@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import threading
 from dataclasses import dataclass
 from pathlib import Path
@@ -12,6 +13,7 @@ import cv2
 import numpy as np
 
 from .emirate import red_marks
+from .platefix import code_composites, near, rectify
 
 log = logging.getLogger(__name__)
 
@@ -175,9 +177,15 @@ class Recognizer:
         confs = res.confidence if isinstance(res.confidence, list) else [float(res.confidence)]
         confs = [float(c) for c in confs[: len(res.text)]] or [0.0]
         text = res.text
+        if text.isdigit() and len(text) > 5:
+            # Too long for a UAE number (repeated digits on a tilted plate), unless it
+            # is an Abu Dhabi code + number: read the straightened plate instead.
+            fixed = self._reread_straight(crop)
+            if fixed:
+                text, confs = fixed
         if text.isdigit() and len(text) <= 5:
             self._last_number = text
-            code = self._reread_code_box(crop, left_context)
+            code = self._reread_code_box(crop, left_context) or self._read_small_code(crop, text)
             if code:
                 text = f"{code[0]} {text}"  # explicit split for the plate grammar
                 confs = code[1] + confs
@@ -186,6 +194,45 @@ class Recognizer:
             if split:
                 text = f"{split[0]} {split[1]}"
         return text, float(np.mean(confs)), confs, res.region, float(res.region_confidence or 0.0)
+
+    def _reread_straight(self, crop: np.ndarray) -> tuple[str, list[float]] | None:
+        if red_marks(crop, box=True)[1] == "logo":
+            return None  # Abu Dhabi: code and number together, split below
+        plate = rectify(crop)
+        res = self.alpr.ocr.predict(plate) if plate is not None else None
+        if res is None or not res.text.isdigit() or not 3 <= len(res.text) <= 5:
+            return None
+        confs = res.confidence if isinstance(res.confidence, list) else [float(res.confidence)]
+        confs = [float(c) for c in confs[: len(res.text)]]
+        return (res.text, confs) if min(confs) >= 0.6 else None
+
+    def _read_small_code(self, crop: np.ndarray, number: str) -> tuple[str, list[float]] | None:
+        """The small code letter of a Dubai-style plate (e.g. the "K" under DUBAI),
+        which the OCR skips: read again with the code enlarged beside the number
+        (see platefix). Accepted only when every composite that reads a code agrees
+        on it, it is confident, and the number read with it matches this one."""
+        plate = rectify(crop)
+        if plate is None:
+            return None
+        found: list[tuple[str, list[float]]] = []
+        for comp in code_composites(plate):
+            res = self.alpr.ocr.predict(comp)
+            if res is None or not res.text:
+                continue
+            m = re.fullmatch(r"([A-Z]{1,2})(\d{1,6})", res.text)
+            if not m or not near(m.group(2), number):
+                continue
+            confs = res.confidence if isinstance(res.confidence, list) else [float(res.confidence)]
+            confs = [float(c) for c in confs[: len(m.group(1))]]
+            if confs and min(confs) >= 0.8:
+                found.append((m.group(1), confs))
+                if len({c for c, _ in found}) > 1:
+                    return None  # the composites disagree: don't guess
+                if len(found) == 2:
+                    break  # two agree: enough
+        if not found:
+            return None
+        return found[0]
 
     def _split_abu_dhabi_code(self, crop: np.ndarray, text: str) -> tuple[str, str] | None:
         """On a long Abu Dhabi plate the code (1-50) sits left of the red logo and
