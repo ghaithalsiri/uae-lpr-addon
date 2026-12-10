@@ -911,22 +911,36 @@ function importHtml(t) {
 }
 
 async function importDataset(file) {
-  const box = $("#timport");
-  const fd = new FormData(); fd.append("zip", file, file.name);
-  const xhr = new XMLHttpRequest();
-  xhr.open("POST", "api/training/roboflow");
-  xhr.setRequestHeader("X-UAE-LPR", "1");
-  xhr.upload.onprogress = (e) => {
-    if (e.lengthComputable) box.innerHTML = `<p class="hint">Uploading ${esc(file.name)}: ${Math.round(100 * e.loaded / e.total)}%</p>
-      <div class="bar"><i style="width:${Math.round(100 * e.loaded / e.total)}%"></i></div>`;
-  };
-  xhr.onload = () => {
-    let d = {}; try { d = JSON.parse(xhr.responseText); } catch { /* not JSON */ }
-    if (xhr.status !== 200) { box.innerHTML = `<p class="hint">${esc(d.error || xhr.statusText || "Upload failed")}</p>`; return; }
+  // In pieces under 1 MB: Home Assistant's ingress refuses large uploads ("Content Too Large").
+  const box = $("#timport"), PIECE = 960 * 1024;
+  const upload = [...crypto.getRandomValues(new Uint8Array(12))].map(b => b.toString(16).padStart(2, "0")).join("");
+  const show = (pct) => { box.innerHTML = `<p class="hint">Uploading ${esc(file.name)}: ${pct}%</p>
+    <div class="bar"><i style="width:${pct}%"></i></div>`; };
+  let offset = 0;
+  try {
+    while (offset < file.size || offset === 0) {
+      const piece = file.slice(offset, offset + PIECE);
+      let r = null;
+      for (let attempt = 0; attempt < 4 && !r; attempt++) {
+        try {
+          const res = await fetch(`api/training/roboflow/part?upload=${upload}&offset=${offset}`, {
+            method: "POST", headers: { "X-UAE-LPR": "1", "Content-Type": "application/octet-stream" }, body: piece });
+          const d = await res.json().catch(() => ({}));
+          if (res.ok || res.status === 409) r = d;
+          else if (res.status === 400) throw Object.assign(new Error(d.error || res.statusText), { fatal: true });
+          else if (attempt === 3) throw new Error(d.error || res.statusText || "Upload failed");
+        } catch (err) { if (attempt === 3 || err.fatal) throw err; }
+        if (!r) await new Promise(ok => setTimeout(ok, 1000 * (attempt + 1)));
+      }
+      offset = r.received;
+      show(Math.round(100 * offset / Math.max(1, file.size)));
+      if (file.size === 0) break;
+    }
+    await post("api/training/roboflow/done", { upload });
     renderTraining();
-  };
-  xhr.onerror = () => { box.innerHTML = `<p class="hint">Upload failed: check the connection and try again</p>`; };
-  xhr.send(fd);
+  } catch (err) {
+    box.innerHTML = `<p class="hint">${esc(errText(err))}</p>`;
+  }
 }
 
 let importTimer = null;

@@ -6,6 +6,7 @@ import asyncio
 import base64
 import logging
 import os
+import re
 import time
 from pathlib import Path
 
@@ -404,6 +405,54 @@ def build_app(processor: Processor, run_in_thread) -> web.Application:
                     return _bad("The zip is larger than 1 GB")
                 f.write(chunk)
         try:
+            return web.json_response(await run_in_thread(training.start_import, path))
+        except ValueError as exc:
+            return _bad(exc)
+
+    def _part_path(upload: str) -> Path:
+        if not re.fullmatch(r"[0-9a-f]{16,32}", upload or ""):
+            raise ValueError("Bad upload id")
+        return p.storage.data_dir / f"dataset_upload_{upload}.part"
+
+    @routes.post("/api/training/roboflow/part")
+    async def training_import_part(req):
+        """One piece of a dataset zip. Home Assistant's ingress refuses large uploads, so
+        the panel sends the zip in pieces under 1 MB, appended here in order (``offset``
+        must be the bytes received so far: a repeated piece is answered, not added twice)."""
+        try:
+            path = _part_path(req.query.get("upload", ""))
+            offset = int(req.query.get("offset", "-1"))
+        except ValueError as exc:
+            return _bad(exc)
+        if offset == 0:  # a new upload: clear pieces of uploads never finished
+            for old in p.storage.data_dir.glob("dataset_upload_*.part"):
+                if time.time() - old.stat().st_mtime > 3600:
+                    old.unlink(missing_ok=True)
+            path.write_bytes(b"")
+        have = path.stat().st_size if path.exists() else -1
+        data = await req.read()
+        if have < 0:
+            return _bad("This upload has expired: choose the zip again")
+        if offset + len(data) <= have:
+            return web.json_response({"received": have})  # already have this piece
+        if offset != have:
+            return web.json_response({"error": "Pieces out of order", "received": have}, status=409)
+        if have + len(data) > IMPORT_MAX:
+            path.unlink(missing_ok=True)
+            return _bad("The zip is larger than 1 GB")
+        with open(path, "ab") as f:
+            f.write(data)
+        return web.json_response({"received": have + len(data)})
+
+    @routes.post("/api/training/roboflow/done")
+    async def training_import_done(req):
+        body = await req.json()
+        try:
+            part = _part_path(str(body.get("upload", "")))
+            if not part.exists():
+                raise ValueError("This upload has expired: choose the zip again")
+            path = p.storage.data_dir / "dataset_import.zip"
+            part.replace(path)
             return web.json_response(await run_in_thread(training.start_import, path))
         except ValueError as exc:
             return _bad(exc)

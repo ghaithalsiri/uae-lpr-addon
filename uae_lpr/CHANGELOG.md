@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.3
+- **Fix: a large dataset zip failed with "Content Too Large".** Home Assistant's ingress refuses
+  big uploads, so the Training tab now sends the zip in pieces under 1 MB (retrying a piece that
+  fails) and the add-on joins them before importing.
+
 ## 0.6.2
 - **Training: add a public UAE dataset.** Choose a Roboflow dataset exported as a YOLOv8 zip
   (e.g. UAE Car Plates, about 600 plates, CC BY 4.0) in the Training tab. Its boxes mark the

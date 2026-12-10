@@ -323,3 +323,35 @@ async def test_roboflow_import_upload(proc, client, tmp_path):
     assert ok.status == 200
     removed = await (await client.delete("/api/training/roboflow")).json()
     assert removed["removed"] == 2
+
+
+async def test_roboflow_import_in_pieces(proc, client, tmp_path):
+    """Home Assistant's ingress refuses large uploads, so the panel sends pieces."""
+    import asyncio
+    data = roboflow_zip(tmp_path / "pieces.zip").read_bytes()
+    up = "0123456789abcdef0123"
+    pieces = [data[i:i + 1000] for i in range(0, len(data), 1000)]
+    offset = 0
+    for i, piece in enumerate(pieces):
+        r = await client.post(f"/api/training/roboflow/part?upload={up}&offset={offset}", data=piece)
+        assert r.status == 200
+        offset = (await r.json())["received"]
+        if i == 1:  # a piece sent twice (a retry) is not added twice
+            again = await client.post(f"/api/training/roboflow/part?upload={up}&offset={offset - len(piece)}",
+                                      data=piece)
+            assert (await again.json())["received"] == offset
+    assert offset == len(data)
+    gap = await client.post(f"/api/training/roboflow/part?upload={up}&offset={offset + 5}", data=b"x")
+    assert gap.status == 409 and (await gap.json())["received"] == offset
+    bad = await client.post("/api/training/roboflow/part?upload=../../etc&offset=0", data=b"x")
+    assert bad.status == 400
+    done = await client.post("/api/training/roboflow/done", json={"upload": up})
+    assert done.status == 200 and (await done.json())["photos"] == 3
+    for _ in range(100):
+        s = await (await client.get("/api/training")).json()
+        if s["importing"]["state"] != "running":
+            break
+        await asyncio.sleep(0.05)
+    assert s["imported"] == 1 and s["to_check"] == 1
+    gone = await client.post("/api/training/roboflow/done", json={"upload": up})
+    assert gone.status == 400 and "expired" in (await gone.json())["error"]
