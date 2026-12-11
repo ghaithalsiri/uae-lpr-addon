@@ -175,10 +175,14 @@ async def test_trained_model_tested_then_switched(proc, client):
     assert res["new"]["emirate_pct"] == 100 and res["pictures"] == 3
     summary = await (await client.get("/api/training")).json()
     assert summary["candidate"]["new"]["plate_pct"] == 100 and not summary["custom_active"]
+    from app.training import Training
+    assert Training(proc).candidate == summary["candidate"]  # kept across a restart
 
     act = await (await client.post("/api/training/model/activate")).json()
     assert act["model"] == "custom:uae_ocr.onnx"
-    assert (proc.s.custom_model_dir / "uae_ocr.onnx").read_bytes() == b"onnx-bytes"
+    # Kept with the add-on's data: /share is mounted read-only.
+    assert (proc.s.data_dir / "models" / "uae_ocr.onnx").read_bytes() == b"onnx-bytes"
+    assert not (proc.s.custom_model_dir / "uae_ocr.onnx").exists()
     assert proc.storage.get_setting("ocr") == "custom"
     summary = await (await client.get("/api/training")).json()
     assert summary["custom_active"] and summary["candidate"] is None

@@ -67,7 +67,13 @@ class Settings:
 
     @property
     def custom_model_dir(self) -> Path:
+        """A model you copied by hand (the custom_model option); /share is read-only here."""
         return self.share_dir / "models"
+
+    @property
+    def trained_model_dir(self) -> Path:
+        """The model switched on in the Training tab (kept with the add-on's data)."""
+        return self.data_dir / "models"
 
 
 def load_settings() -> Settings:

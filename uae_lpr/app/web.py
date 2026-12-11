@@ -484,6 +484,9 @@ def build_app(processor: Processor, run_in_thread) -> web.Application:
             return web.json_response({"model": await run_in_thread(training.activate)})
         except ValueError as exc:
             return _bad(exc)
+        except OSError as exc:
+            log.exception("Switching to the trained model failed")
+            return _bad(f"Couldn't save the model: {exc}")
 
     @routes.post("/api/training/model/builtin")
     async def training_builtin(_):

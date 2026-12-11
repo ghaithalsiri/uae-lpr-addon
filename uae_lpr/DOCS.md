@@ -117,6 +117,7 @@ one training run fits easily.
 If Colab says you have reached a usage limit, try again the next day. Your pictures are
 deleted when the Colab session ends (**Runtime → Disconnect and delete runtime** ends it now).
 
+The model you switch to in the Training tab is kept with the add-on's own data (and its backups).
 The `custom_model` option still works for a model copied to `/share/uae_lpr/models/` by hand;
 a choice made in the Training tab takes precedence.
 

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.4
+- **Fix: "internal error" when pressing Switch to the trained model.** The model was copied to
+  `/share/uae_lpr/models`, but the add-on mounts `/share` read-only. It is now kept with the
+  add-on's own data (`/data/models`, part of add-on backups).
+- A trained model you uploaded and tested stays ready after a restart or update: press
+  **Switch to the trained model** without uploading it again.
+- The Training tab gives Colab's real training time: about 1–2½ hours on the free GPU.
+
 ## 0.6.3
 - **Fix: a large dataset zip failed with "Content Too Large".** Home Assistant's ingress refuses
   big uploads, so the Training tab now sends the zip in pieces under 1 MB (retrying a piece that

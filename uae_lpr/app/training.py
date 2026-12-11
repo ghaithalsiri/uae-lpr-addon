@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 import logging
 import re
 import secrets
@@ -30,6 +31,7 @@ from .uae_plates import EMIRATES, UNKNOWN, normalize
 log = logging.getLogger(__name__)
 
 MODEL_FILE, CONFIG_FILE = "uae_ocr.onnx", "uae_ocr_plate_config.yaml"
+RESULT_FILE = "test_result.json"
 GOOD_SIZE = 300  # samples for a useful model; fewer still train, with more synthetic help
 MAX_PENDING = 20  # uploaded photos waiting to be labelled
 MAX_PHOTO_PIXELS = 40_000_000
@@ -60,11 +62,16 @@ class Training:
     def __init__(self, processor) -> None:
         self.p = processor
         self.storage = processor.storage
-        self.model_dir = Path(processor.s.custom_model_dir)
+        self.model_dir = Path(processor.s.trained_model_dir)
         self.candidate_dir = self.storage.data_dir / "candidate_model"
         self._pending: dict[str, dict] = {}
         self._lock = threading.Lock()
         self.candidate: dict | None = None  # the uploaded model and its test results
+        try:  # still there after a restart (e.g. an update): switch to it without uploading again
+            if (self.candidate_dir / MODEL_FILE).exists():
+                self.candidate = json.loads((self.candidate_dir / RESULT_FILE).read_text())
+        except (OSError, ValueError):
+            self.candidate = None
         self.importing: dict | None = None  # progress of a Roboflow dataset import
 
     # ------------------------------------------------------------ the set
@@ -335,6 +342,7 @@ class Training:
                   "pictures": len(test), "held_out": any(r["split"] == "val" for r in rows),
                   "current": self._score(None, test), "new": self._score(new_ocr, test)}
         self.candidate = result
+        (self.candidate_dir / RESULT_FILE).write_text(json.dumps(result))
         log.info("Trained model tested on %d pictures: current %d%%, new %d%%", len(test),
                  result["current"]["plate_pct"], result["new"]["plate_pct"])
         return result

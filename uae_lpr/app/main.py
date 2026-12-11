@@ -46,11 +46,16 @@ def main() -> None:
 
     # Your trained model: switched on in the Training tab (kept in the database), or
     # with the custom_model option for a model copied to /share/uae_lpr/models by hand.
+    # The Training tab's model is kept in /data/models: /share is mounted read-only.
     choice = storage.get_setting("ocr")
-    use_custom = choice == "custom" or (choice is None and bool(settings.custom_model))
+    custom_dir = None
+    if choice == "custom" and any(settings.trained_model_dir.glob("*.onnx")):
+        custom_dir = settings.trained_model_dir
+    elif choice == "custom" or (choice is None and bool(settings.custom_model)):
+        custom_dir = settings.custom_model_dir
     recognizer = Recognizer(
         settings.ocr_model, settings.detector_model, float(settings.detector_threshold),
-        str(settings.custom_model_dir) if use_custom else None,
+        str(custom_dir) if custom_dir else None,
         device=settings.inference_device, cache_dir=str(settings.data_dir / "openvino_cache"))
     vehicle_model = None
     if settings.vehicle_model:
