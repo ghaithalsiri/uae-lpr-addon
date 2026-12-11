@@ -170,6 +170,7 @@ your two cars' names, never trust a stranger's car.
 | `labels` | car, motorcycle, bus, license_plate | |
 | `image_source` | `latest` | `snapshot` uses Frigate's best snapshot instead |
 | `max_frames_per_event` / `min_frame_interval` | 8 / 0.7 s | CPU vs. accuracy |
+| `clear_read_confidence` | 0.7 | While a car is still arriving, its plate is published (gate, notification, MQTT) only once one read of it is at least this sure, so a far, blurry read is not decided on: the add-on keeps taking pictures as the car comes closer. If the plate never gets clearer (a car that stops far away), the best read is used after `follow_car_seconds` + 5 seconds or when the car leaves. `0` = decide on the first read (fastest) |
 | `follow_car_seconds` | 10 | Until a new car's plate is read, take a picture every `min_frame_interval` for this long instead of waiting for Frigate's next update (Frigate sends few while a car moves slowly). `0` = only on Frigate's updates |
 | `min_confidence` | 0.55 | Reads below this are only kept for review |
 | `known_plate_max_distance` | 1.0 | About one wrong character is tolerated when matching a plate. Near misses count only as `seen_before`, never `known` |

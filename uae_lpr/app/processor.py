@@ -46,6 +46,7 @@ class EventState:
     body_type: str | None = None
     body_confidence: float = 0.0
     appearance: np.ndarray | None = None
+    waited_for_clear: bool = False  # logged once: a far/blurry read held back
     unsure_sent: bool = False  # an early "unsure read" message went out (car still there)
 
 
@@ -387,6 +388,20 @@ class Processor:
             out["body_type"] = d["body_type"]
         return out
 
+    def _clear(self, st: EventState, vote: Vote) -> bool:
+        """The plate was read clearly at least once this visit (the OCR at least
+        ``clear_read_confidence`` sure). A far, blurry read is not decided on while the car
+        is still coming; the voting and the matching to your plates do the rest."""
+        need = float(self.s.raw.get("clear_read_confidence", 0.7) or 0)
+        if need <= 0:
+            return True
+        clear = any(fr.ocr_confidence >= need for fr in st.voter.frames or [vote.best_frame])
+        if not clear and not st.waited_for_clear:
+            st.waited_for_clear = True
+            log.info("%s [%s] %s read but not clearly (%.0f%%): waiting for a clearer picture",
+                     st.camera, st.event_id, vote.plate.display, 100 * vote.best_frame.ocr_confidence)
+        return clear
+
     def _visits(self, result: dict, now: float) -> dict:
         """Earlier visits of this plate: for "first time seen" automations. When the read
         could be one of several of your cars, count their visits: it is not a new car."""
@@ -417,6 +432,8 @@ class Processor:
             return
         if not final and not confident:
             return
+        if not final and not self._clear(st, vote):
+            return  # far or blurry: keep reading while the car comes closer
         if st.published_key == result["key"] and not final:
             return
         fields = dict(

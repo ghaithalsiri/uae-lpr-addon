@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.7
+- **New option `clear_read_confidence` (default 0.7): wait for a clear read.** A car's plate
+  read far away and blurry (e.g. your car at 49%) was decided on at once, gate and message
+  included. Now, while the car is still arriving, its plate is published only once one read is
+  at least this sure; the add-on keeps taking pictures as the car comes closer. A plate that
+  never gets clearer (a car that stops far away) is still decided on after
+  `follow_car_seconds` + 5 seconds or when it leaves. `0` decides on the first read as before.
+
 ## 0.6.6
 - **The number code in a red box (Abu Dhabi) is checked on its own.** A trained model read the
   white code on red as another number (21 as 17), and the built-in model often runs it into

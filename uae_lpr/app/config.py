@@ -20,6 +20,7 @@ DEFAULTS: dict = {
     "max_frames_per_event": 8,
     "min_frame_interval": 0.7,
     "follow_car_seconds": 10,
+    "clear_read_confidence": 0.7,
     "use_frigate_lpr_text": True,
     "set_frigate_sub_label": True,
     "min_confidence": 0.55,

@@ -22,6 +22,9 @@ configuration:
   follow_car_seconds:
     name: Follow a car for (seconds)
     description: "Until its plate is read, take a picture of a new car every Min seconds between frames for this long, without waiting for Frigate's next update. 0 = only when Frigate sends an update."
+  clear_read_confidence:
+    name: Wait for a clear read
+    description: "While the car is still arriving, publish its plate (gate, notification, MQTT) only once one read is at least this sure (0-1), so a far, blurry read isn't decided on. If the plate never gets clearer, the best read is used after about follow seconds + 5. 0 = decide on the first read."
   use_frigate_lpr_text:
     name: Use Frigate's own LPR text
     description: Feed plates read by Frigate's built-in LPR into the vote as extra evidence.

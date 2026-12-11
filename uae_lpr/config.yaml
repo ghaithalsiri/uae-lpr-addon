@@ -1,5 +1,5 @@
 name: UAE Plate Recognition
-version: "0.6.6"
+version: "0.6.7"
 slug: uae_lpr
 description: Self-learning UAE licence plate recognition for Frigate (emirate, code and number)
 url: https://github.com/ghaithalsiri/uae-lpr-addon
@@ -37,6 +37,7 @@ options:
   max_frames_per_event: 8
   min_frame_interval: 0.7
   follow_car_seconds: 10
+  clear_read_confidence: 0.7
   use_frigate_lpr_text: true
   set_frigate_sub_label: true
   min_confidence: 0.55
@@ -71,6 +72,7 @@ schema:
   max_frames_per_event: int(1,50)
   min_frame_interval: float(0,10)
   follow_car_seconds: int(0,60)
+  clear_read_confidence: float(0,1)
   use_frigate_lpr_text: bool
   set_frigate_sub_label: bool
   min_confidence: float(0,1)

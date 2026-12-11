@@ -1269,3 +1269,28 @@ def test_number_only_read_of_two_cars_is_decided_by_look_on_the_first_frame(pipe
     rec.queue = [("12345", 0.95)]
     proc.add_image("ev-1f", "gate", "car", _car((30, 30, 200)), (0, 0, 200, 120))
     assert published and (published[0]["name"], published[0]["match"]) == ("Car 2", "appearance")
+
+
+def test_a_far_blurry_read_waits_for_a_clear_one(pipeline):
+    # Your car read in full but blurry (far away): not decided on (no gate, no message)
+    # until a clear picture, or until the car's visit ends.
+    proc, rec, published = pipeline
+    rec.queue = [("A12345", 0.49)]
+    proc.add_image("far", "gate", "car", IMG)
+    assert not published
+    rec.queue = [("A12345", 0.93)]
+    proc.add_image("far", "gate", "car", IMG)
+    assert published[-1]["known_key"] == "DXB A 12345" and not published[-1]["final"]
+
+    rec.queue = [("A12345", 0.5)]  # never clearer (a car that stops far away)
+    proc.add_image("stays", "gate", "car", IMG)
+    assert len(published) == 1
+    started = proc.events["stays"].started
+    assert proc.unsure_due(15, now=started + 16) == ["stays"]
+    proc.notify_unsure("stays")
+    assert len(published) == 2 and published[-1]["known_key"] == "DXB A 12345"
+
+    proc.s.raw["clear_read_confidence"] = 0  # off: decide on the first read
+    rec.queue = [("A12345", 0.49)]
+    proc.add_image("fast", "gate", "car", IMG)
+    assert len(published) == 3
