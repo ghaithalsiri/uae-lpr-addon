@@ -94,3 +94,56 @@ def test_small_code_accepted_only_when_sure(answers, code):
     r = _recognizer(answers)
     text = r._ocr(on_car(dubai_plate(), 10))[0]
     assert text == (f"{code} 31642" if code else "31642")
+
+
+# ---------------------------------------------- the number code in a coloured box
+def boxed_plate(code="21", number="63518", box_bgr=(40, 40, 200)):
+    """An Abu Dhabi-style plate: the code white in a coloured box, the number black."""
+    img = np.full((110, 520, 3), 245, np.uint8)
+    cv2.rectangle(img, (0, 0), (519, 109), (20, 20, 20), 3)
+    cv2.rectangle(img, (8, 8), (118, 101), box_bgr, -1)
+    cv2.putText(img, code, (20, 82), cv2.FONT_HERSHEY_DUPLEX, 2.0, (255, 255, 255), 5)
+    cv2.putText(img, "U.A.E", (135, 90), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (40, 40, 40), 1)
+    cv2.putText(img, number, (215, 88), cv2.FONT_HERSHEY_DUPLEX, 2.3, (10, 10, 10), 6)
+    return img
+
+
+class _BoxOCR:
+    """The plate read as ``main``; the code box beside the number read as ``box``."""
+    def __init__(self, main, box):
+        self.main, self.box, self.calls = main, box, 0
+
+    def predict(self, img):
+        self.calls += 1
+        if self.calls == 1:
+            return _Res(self.main, 0.95)
+        return _Res(self.box, 0.9) if self.box else None
+
+
+def _box_recognizer(main, box):
+    r = _recognizer([])
+    r.alpr.ocr = _BoxOCR(main, box)
+    r._read_small_code = lambda *a: None
+    r._reread_code_box = lambda *a: None
+    return r
+
+
+@pytest.mark.parametrize("main, box, want", [
+    ("1763518", "2163518", "21 63518"),   # a model misread the white-on-red code
+    ("17 63518", "2163518", "21 63518"),
+    ("223518", "2163518", "21 63518"),    # the code ran into the number: one digit off
+    ("63518", "2163518", "21 63518"),     # the code not read at all
+    ("21 63518", "2163518", "21 63518"),  # already right
+    ("63518", "63518", "63518"),          # the box added nothing
+    ("63518", "2154329", "63518"),        # another number: not this plate's box
+])
+def test_code_in_a_red_box_read_on_its_own(main, box, want):
+    r = _box_recognizer(main, box)
+    assert r._ocr(boxed_plate())[0] == want
+
+
+def test_a_blue_logo_is_not_a_code_box():
+    # e.g. Dubai's coloured logo on the left: never read as a number code
+    r = _box_recognizer("63518", "2163518")
+    assert r._ocr(boxed_plate(box_bgr=(200, 120, 30)))[0] == "63518"
+    assert r.alpr.ocr.calls == 1

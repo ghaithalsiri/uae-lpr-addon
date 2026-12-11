@@ -253,6 +253,17 @@ class Recognizer:
             split = self._split_abu_dhabi_code(crop, text)
             if split:
                 text = f"{split[0]} {split[1]}"
+        # A number code read from a coloured box (e.g. a trained model reading the white
+        # "21" on red as "17"): check it against the box read on its own.
+        flat = text.replace(" ", "")
+        if flat.isdigit() and 1 <= len(flat) <= 7:
+            if " " in text:
+                numbers = [text.split(" ")[1]]
+            else:  # the code may be in front (1-2 digits), or missing
+                numbers = [flat[k:] for k in (0, 1, 2) if 1 <= len(flat) - k <= 5]
+            box = self._code_box_digits(crop, left_context, numbers, seen=flat)
+            if box and f"{box[0]} {box[1]}" != text:
+                text, confs = f"{box[0]} {box[1]}", box[2]
         return text, float(np.mean(confs)), confs, res.region, float(res.region_confidence or 0.0)
 
     def _reread_straight(self, crop: np.ndarray) -> tuple[str, list[float]] | None:
@@ -396,6 +407,94 @@ class Recognizer:
         if float(np.mean(confs[:extra])) < 0.6:
             return None
         return res.text[:extra], confs[:extra]
+
+    @staticmethod
+    def _ink_box(bw: np.ndarray, lo: float, hi: float, max_w: float = 1.0):
+        """Bounds (x1, y1, x2, y2) of the biggest dark characters: ``lo``-``hi`` of the
+        height tall, and at least 60% as tall as the tallest of them (not small print)."""
+        h, w = bw.shape[:2]
+        n, _, st, _ = cv2.connectedComponentsWithStats(255 - bw, 8)
+        parts = [st[i] for i in range(1, n) if lo * h < st[i, cv2.CC_STAT_HEIGHT] < hi * h
+                 and st[i, cv2.CC_STAT_WIDTH] < max_w * w]
+        if not parts:
+            return None
+        tallest = max(int(c[cv2.CC_STAT_HEIGHT]) for c in parts)
+        parts = [c for c in parts if c[cv2.CC_STAT_HEIGHT] >= 0.6 * tallest]
+        return (min(int(c[0]) for c in parts), min(int(c[1]) for c in parts),
+                max(int(c[0] + c[2]) for c in parts), max(int(c[1] + c[3]) for c in parts))
+
+    def _code_box_digits(self, crop: np.ndarray, left_context: np.ndarray | None,
+                         numbers: list[str], seen: str = "") -> tuple[str, str, list[float]] | None:
+        """The 1-2 digit code in a coloured box (Abu Dhabi, Sharjah: white on red), read on
+        its own: its digits, dark on light, enlarged beside the plate's big digits only (the
+        emirate name between them confuses the OCR). Returns (code, number, confidences),
+        accepted only when its number is one of ``numbers`` (the first read's possible
+        numbers) or one digit from it, and the code digits are confident."""
+        h, w = crop.shape[:2]
+        if w < 2 * h or not numbers:
+            return None
+        box, rest = None, crop
+        run = self._saturated_run(crop, from_right=False)
+        if run and run[1] >= 0.5 * w:
+            run = None
+        ctx = None
+        if left_context is not None and left_context.shape[1] >= 8 and \
+                left_context.shape[0] == h:
+            ctx = self._saturated_run(left_context, from_right=True)
+            ctx = ctx if ctx and ctx[1] >= left_context.shape[1] - 2 else None
+        if run and run[0] == 0 and ctx:
+            # The detector cut through the box: its left part lies just outside the plate.
+            box = np.hstack([left_context[:, ctx[0]:], crop[:, :run[1]]])
+            rest = crop[:, run[1]:]
+        elif run and run[1] - run[0] >= 0.06 * w:
+            box, rest = crop[:, run[0]:run[1]], crop[:, run[1]:]
+        elif ctx and ctx[1] - ctx[0] >= 0.4 * h:
+            box = left_context[:, ctx[0]:ctx[1]]
+            if run and run[0] == 0:
+                rest = crop[:, run[1]:]
+        if box is None or box.size == 0 or box.shape[1] < 0.3 * h:
+            return None
+        hsv = cv2.cvtColor(box, cv2.COLOR_BGR2HSV)
+        hot = hsv[..., 1] > 70
+        hue = float(np.median(hsv[..., 0][hot])) if hot.any() else -1.0
+        if not (0 <= hue <= 25 or hue >= 160):
+            return None  # not a red/orange code box (e.g. Dubai's coloured logo)
+        code_bw, num_bw = self._binarize(box), self._binarize(rest)
+        cb = self._ink_box(code_bw, 0.2, 0.95)
+        nb = self._ink_box(num_bw, 0.2, 0.95, max_w=0.3)
+        if cb is None or nb is None:
+            return None
+        if cb[3] - cb[1] < 0.5 * (nb[3] - nb[1]):
+            return None  # specks (e.g. a red car beside the plate), not code digits
+        code = code_bw[max(0, cb[1] - 3):cb[3] + 3, max(0, cb[0] - 3):cb[2] + 3]
+        num = num_bw[max(0, nb[1] - 5):nb[3] + 5, max(0, nb[0] - 8):nb[2] + 8]
+        nh = num.shape[0]
+        if code.size == 0 or nh < 8:
+            return None
+        code = cv2.resize(code, (max(1, round(code.shape[1] * nh / code.shape[0])), nh),
+                          interpolation=cv2.INTER_CUBIC)
+        line = np.hstack([code, np.full((nh, max(6, nh // 4)), 255, np.uint8), num])
+        line = cv2.copyMakeBorder(line, 6, 6, 6, 6, cv2.BORDER_CONSTANT, value=255)
+        res = self.alpr.ocr.predict(cv2.cvtColor(line, cv2.COLOR_GRAY2BGR))
+        if res is None or not res.text.isdigit() or res.text.startswith("0") or \
+                res.text == "".join(numbers[:1]) or res.text in seen:
+            return None  # the box added nothing to what was read before
+        confs = res.confidence if isinstance(res.confidence, list) else [float(res.confidence)]
+        confs = [float(c) for c in confs[: len(res.text)]]
+        def agrees(number: str) -> int:  # 2: a number read before, 1: one digit off it
+            if number in numbers:
+                return 2
+            return int(any(len(n) == len(number) >= 4 and near(number, n) for n in numbers))
+
+        options = [(agrees(res.text[k:]), k) for k in (1, 2)  # the code is 1 or 2 digits
+                   if 1 <= len(res.text) - k <= 5 and res.text[k] != "0"]
+        for score, k in sorted(options, reverse=True):
+            number = res.text[k:]
+            if score:
+                code_confs = confs[:k]
+                if code_confs and min(code_confs) >= 0.7:
+                    return res.text[:k], number, confs
+        return None
 
     def recognize(self, image: np.ndarray, roi=None, roi_is_plate: bool = False,
                   vehicle_pad: float = 0.1) -> list[RawRead]:

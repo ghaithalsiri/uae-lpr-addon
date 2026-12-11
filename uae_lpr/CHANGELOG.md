@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.6
+- **The number code in a red box (Abu Dhabi) is checked on its own.** A trained model read the
+  white code on red as another number (21 as 17), and the built-in model often runs it into
+  the number.
+  The box is now read separately: its digits made dark on light and put beside the plate's big
+  digits only (the emirate name between them confused the OCR). Its code is used when it is
+  confident and the number matches the first read (or is one digit off it). Only red or orange
+  boxes count, so Dubai's coloured logo or a red car beside the plate is never read as a code;
+  a box cut in two by the plate detector is joined.
+
 ## 0.6.5
 - **Training photos: the emirate guess follows the plate's code and your trained model.** A
   number code like 4 (Abu Dhabi or Sharjah) was guessed as your usual emirate even when that
