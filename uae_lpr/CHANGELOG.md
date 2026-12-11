@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.5
+- **Training photos: the emirate guess follows the plate's code and your trained model.** A
+  number code like 4 (Abu Dhabi or Sharjah) was guessed as your usual emirate even when that
+  emirate never issues number codes (an Abu Dhabi plate came up as Dubai). Now the emirate your
+  trained UAE model sees is used when it is sure, then your usual emirate only if it issues
+  that kind of code, then the likeliest emirate that does. Live camera reads already did this.
+
 ## 0.6.4
 - **Fix: "internal error" when pressing Switch to the trained model.** The model was copied to
   `/share/uae_lpr/models`, but the add-on mounts `/share` read-only. It is now kept with the

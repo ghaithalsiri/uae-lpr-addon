@@ -37,6 +37,7 @@ MAX_PENDING = 20  # uploaded photos waiting to be labelled
 MAX_PHOTO_PIXELS = 40_000_000
 CHECK = "roboflow-check"  # an imported plate whose text wasn't sure: checked in the Training tab
 TRAINED_SOURCES = ("upload", "roboflow")
+LIKELIEST = ("DXB", "AUH", "SHJ", "AJM", "RAK", "UAQ", "FUJ")  # most plates first
 
 
 def split_of(code: str, number: str) -> str:
@@ -150,7 +151,7 @@ class Training:
         token = secrets.token_hex(8)
         plates = []
         for raw in self.p.recognizer.recognize(img):
-            plates.append(self._plate(raw.plate_bgr, raw.text))
+            plates.append(self._plate(raw.plate_bgr, raw.text, raw.region, raw.region_confidence))
         with self._lock:
             for t in sorted(self._pending, key=lambda t: self._pending[t]["ts"])[:-MAX_PENDING + 1 or None]:
                 self._pending.pop(t, None)
@@ -175,23 +176,40 @@ class Training:
         reads = self.p.recognizer.recognize(img, (x1, y1, x2, y2), roi_is_plate=True)
         w, h = x2 - x1, y2 - y1
         padded = img[max(0, y1 - h // 5):y2 + h // 5, max(0, x1 - w // 10):x2 + w // 10]
-        plate = self._plate(padded, reads[0].text if reads else "")
+        r = reads[0] if reads else None
+        plate = self._plate(padded, r.text if r else "", r.region if r else None,
+                            r.region_confidence if r else 0.0)
         with self._lock:
             pend["crops"].append(plate.pop("_jpeg"))
             plate["index"] = len(pend["crops"]) - 1
         return plate
 
-    def _plate(self, crop: np.ndarray, text: str) -> dict:
+    def _plate(self, crop: np.ndarray, text: str, region: str | None = None,
+               region_confidence: float = 0.0) -> dict:
         jpeg = encode_jpeg(crop, 92)
         guess = {"emirate": UNKNOWN, "code": "", "number": ""}
+        hints: set = set()
         fr = self.p.frame_from_text(text, 1.0) if text else None
         if fr and fr.candidates:
-            c = fr.candidates[0].plate
+            cand = fr.candidates[0]
+            c = cand.plate
             guess = {"emirate": c.emirate if c.emirate in EMIRATES else UNKNOWN, "code": c.code,
                      "number": c.number}
-        if guess["emirate"] == UNKNOWN:  # e.g. a letter code: several emirates use them
-            guess["emirate"] = self._usual_emirate()
+            hints = set(cand.emirate_hints or ())
+        if guess["emirate"] == UNKNOWN:
+            guess["emirate"] = self._emirate_guess(hints, region, region_confidence)
         return {"crop": _data_url(jpeg), "ocr": text, "guess": guess, "_jpeg": jpeg}
+
+    def _emirate_guess(self, hints: set, region: str | None, region_confidence: float) -> str:
+        """The emirate of a plate whose text doesn't settle it: what a trained UAE model sees
+        (it reads the plate's design), else your usual emirate if it issues this kind of code
+        (e.g. a code 4 is Abu Dhabi or Sharjah, never Dubai), else the likeliest that does."""
+        if region in EMIRATES and region_confidence >= 0.5 and (not hints or region in hints):
+            return region
+        usual = self._usual_emirate()
+        if not hints or usual in hints:
+            return usual
+        return next(e for e in LIKELIEST if e in hints) if any(e in hints for e in LIKELIEST) else usual
 
     def _usual_emirate(self) -> str:
         default = str(self.p.s.raw.get("default_emirate") or "").upper()
