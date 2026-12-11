@@ -82,7 +82,7 @@ Everything is in the **Training** tab:
 2. **Download the training set** (`uae_lpr_dataset.zip`). About one plate in seven is marked
    for testing (`split` = `val` in `metadata.csv`) and never trained on.
 3. **Train** on Google Colab with `notebooks/train_uae_ocr.ipynb` (the tab links to it; free
-   GPU, about 20–40 minutes), or on a PC:
+   GPU, about 1–2½ hours), or on a PC:
    `pip install "fast-plate-ocr[train,onnx]==1.1.0"` then
    `python tools/train_uae_ocr.py uae_lpr_dataset.zip --out uae_model`. It adds generated UAE
    plates, trains an OCR model that also predicts the emirate, and exports `uae_ocr.onnx` and
@@ -105,8 +105,9 @@ one training run fits easily.
 5. The first cells install the trainer (2–4 minutes) and print **✅ GPU ready**. If it prints
    **⚠️ No GPU found**, do step 3 again and **Run all** again.
 6. At **Upload the training set**, press **Choose Files** and pick `uae_lpr_dataset.zip`.
-7. Training runs, printing one line per epoch (about 20–40 minutes; it stops early when the
-   model stops improving). Keep the browser tab open; Colab disconnects idle tabs after a while.
+7. Training runs, printing one line per epoch (about 1–2½ hours; it stops early when the
+   model stops improving; each epoch about 90 s on the T4). Keep the tab open and click in it
+   now and then: Colab disconnects idle tabs, and the trained model is lost with the session.
 8. When it ends, the browser downloads `uae_ocr.onnx` and `uae_ocr_plate_config.yaml`. If it
    asks, allow several downloads. Or open the 📁 folder icon on the left, `uae_model`, and
    download both files from the ⋮ menu.

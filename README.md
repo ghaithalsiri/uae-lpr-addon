@@ -166,7 +166,7 @@ plate, you check and save it (or drag a box around a plate it missed). Then:
 
 1. **Download the training set** (`uae_lpr_dataset.zip`).
 2. **Open the training notebook in Google Colab** (free GPU), upload the zip and run all cells:
-   about 20–40 minutes. It adds generated UAE plates, trains, and gives back `uae_ocr.onnx` and
+   about 1–2½ hours. It adds generated UAE plates, trains, and gives back `uae_ocr.onnx` and
    `uae_ocr_plate_config.yaml`. On your own PC, `tools/train_uae_ocr.py` does the same.
 3. Upload both files in the tab. The add-on reads its test pictures (about one plate in seven,
    never trained on) with the current model and the new one and shows both scores. **Switch to the
@@ -211,8 +211,9 @@ Your own camera photos still matter most: they teach your cameras, angles and ni
 5. The install takes 2–4 minutes and prints **✅ GPU ready**. If it prints **⚠️ No GPU found**,
    do step 3 again and **Run all** again.
 6. At **Choose Files**, pick `uae_lpr_dataset.zip`.
-7. Training prints one line per pass, about 20–40 minutes in all, and stops early when the model
-   stops improving. Keep the browser tab open: Colab disconnects idle tabs.
+7. Training prints one line per pass, about 1–2½ hours in all, and stops early when the model
+   stops improving (each pass about 90 s on the T4). Keep the tab open and click in it now and
+   then: Colab disconnects idle tabs, and the trained model is lost with the session.
 8. At the end the browser downloads `uae_ocr.onnx` and `uae_ocr_plate_config.yaml` (allow
    several downloads if asked). If nothing downloads: 📁 on the left → `uae_model` → ⋮ →
    **Download** for each file.
