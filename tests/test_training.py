@@ -214,16 +214,16 @@ def test_emirate_guess_for_a_letter_code(proc):
     t = Training(proc)
     guess = lambda text, *region: t._plate(plate_picture(), text, *region)["guess"]  # noqa: E731
     assert guess("K31642")["emirate"] == "DXB"  # a letter code: most are Dubai
-    assert guess("413447") == {"emirate": "AUH", "code": "4", "number": "13447"}  # never Dubai
+    assert guess("417305") == {"emirate": "AUH", "code": "4", "number": "17305"}  # never Dubai
     rid = proc.storage.insert_read(camera="gate", emirate="SHJ", code="2", number="4321", status="corrected")
-    assert rid and guess("413447")["emirate"] == "SHJ"  # your usual emirate, as it issues code 4
+    assert rid and guess("417305")["emirate"] == "SHJ"  # your usual emirate, as it issues code 4
     assert guess("K31642")["emirate"] == "DXB"  # Sharjah doesn't issue letter codes
-    assert guess("413447", "AUH", 0.9)["emirate"] == "AUH"  # a trained model sees the design
-    assert guess("413447", "AUH", 0.3)["emirate"] == "SHJ"  # ... when it is sure
-    assert guess("413447", "DXB", 0.9)["emirate"] == "SHJ"  # ... of an emirate that issues the code
+    assert guess("417305", "AUH", 0.9)["emirate"] == "AUH"  # a trained model sees the design
+    assert guess("417305", "AUH", 0.3)["emirate"] == "SHJ"  # ... when it is sure
+    assert guess("417305", "DXB", 0.9)["emirate"] == "SHJ"  # ... of an emirate that issues the code
     proc.s.raw["default_emirate"] = "DXB"
     assert guess("K31642") == {"emirate": "DXB", "code": "K", "number": "31642"}
-    assert guess("413447")["emirate"] == "AUH"
+    assert guess("417305")["emirate"] == "AUH"
 
 
 # ------------------------------------------------------ Roboflow dataset import
