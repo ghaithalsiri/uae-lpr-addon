@@ -321,6 +321,67 @@ On an Intel mini PC with Quick Sync and a Coral, the work is split:
 with OCR on the GPU (`openvino-cpu+gpu`), then the CPU only. It remembers what worked, so
 later starts skip the failed attempts.
 
+## How it works
+
+The add-on never scans the video itself. **Frigate** watches the cameras; the add-on reads
+plates only when Frigate reports a car (or another chosen `labels` object).
+
+**1. The trigger.** Frigate sees a car and sends an MQTT event with its box in the picture.
+The add-on starts a *visit* for that car (log: `… car detected, reading plates`) and takes
+a picture from Frigate. Frigate keeps sending updates while the car moves; with
+`use_frigate_lpr_text`, Frigate's own plate text counts as one more read. Frigate's
+**end** event closes the visit.
+
+**2. Each picture.**
+
+1. **Crop:** only Frigate's box around the car is read (or its plate box, if it found one).
+2. **Find the plate:** the plate detector boxes every plate in that area.
+3. **Read:** the OCR model reads the plate crop (your trained model, once switched on in the
+   Training tab, also predicts the emirate).
+4. **UAE fixes:** the small Dubai code letter is read again enlarged beside the number;
+   an Abu Dhabi code in its red box is read on its own; tilted plates are straightened;
+   a code and number read as one are split.
+5. **Plate rules:** the text is checked against UAE formats (which emirate issues which
+   codes); the emirate comes from the code, the plate's design (Abu Dhabi's red logo,
+   Ajman's red word), the learned emirate looks and the trained model.
+6. **Your cars:** the read is matched against your registered plates and against misreads
+   you corrected in Review.
+
+**3. Several pictures per car.** Until the plate is decided, the add-on takes a new picture
+every `min_frame_interval` (0.7 s) for up to `follow_car_seconds` (10 s), not only on
+Frigate's updates; at most `max_frames_per_event` (8) per visit, and about 3 for a parked
+car. Every read is a vote; reads that agree make the plate more certain.
+
+**4. Deciding.** The plate is published as soon as **one** of these holds:
+
+* one of **your registered cars** is read in full (exactly, or a misread you confirmed before);
+* only the number was read, two of your cars share it, and the **car's look** tells them apart;
+* **three pictures agree** on the same plate;
+
+**and** one read was clear enough (`clear_read_confidence`, 0.7), so a far, blurry read isn't
+decided on. Publishing runs in this order: the **gate** opens first (your car, switched on for
+the gate), then the **notification** with the car picture, then the **MQTT / Home Assistant**
+sensors. A read that never becomes sure is sent as *⚠️ Unsure read* after
+`follow_car_seconds` + 5 seconds (15 s), and stored for **Review** when the visit ends. A
+visit that goes quiet (a parked car) is closed after 3 minutes.
+
+**5. Afterwards.** The car's colour and body type are worked out in the background (they
+never slow the gate down); the read is stored in Review with its pictures; the add-on learns
+the emirate's look and your car's look, and your corrections teach it misreads.
+
+**A typical arrival of your car:**
+
+| Time | What happens |
+|---|---|
+| 0.0 s | Frigate: car on the Driveway camera; first picture |
+| 0.3 s | Read `A12345` at 49%: the car is still far away, so the add-on waits |
+| 0.7–2 s | More pictures as the car comes closer |
+| ~1.5 s | Read `A12345` at 90%: clear, and it is your car: **gate opens**, notification sent |
+| later | Colour and body type added; the visit ends when the car leaves or parks |
+
+The log shows each step: `… car detected, reading plates`, `… read but not clearly (49%):
+waiting for a clearer picture`, then the decision ending in `… 1.5 s after the car was seen`.
+
 ## Every read and what it means
 
 | Log / UI | Meaning |
