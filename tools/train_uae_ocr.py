@@ -380,7 +380,8 @@ def main() -> int:
     ap.add_argument("--out", type=Path, default=Path("uae_model"))
     ap.add_argument("--synthetic", type=int, default=20000, help="synthetic plates to add (0 = none)")
     ap.add_argument("--real-repeat", type=int, default=5,
-                    help="oversample real crops this many times (they are scarce but matter most)")
+                    help="oversample the add-on's real crops this many times (they are scarce but "
+                         "matter most); --chars datasets are used once")
     ap.add_argument("--epochs", type=int, default=120)
     ap.add_argument("--batch-size", type=int, default=64)
     ap.add_argument("--seed", type=int, default=7)
@@ -395,6 +396,7 @@ def main() -> int:
     if args.dataset is None and not args.chars:
         ap.error("give the add-on's training set, --chars datasets, or both")
     real = load_real(args.dataset.resolve(), work.resolve()) if args.dataset else []
+    n_own = len(real)  # your own plates: repeated (scarce); public ones are used once
     print(f"Real verified crops: {len(real)}")
     if any(split for *_, split in real):
         val_plates = {t for _, t, _, split in real if split == "val"}
@@ -418,7 +420,9 @@ def main() -> int:
             val_plates |= {t for _, t, _, split in rows if split == "val"}
         real += rows
     # By plate, so the same car is never in both training and validation.
-    train = [r[:3] for r in real if r[1] not in val_plates] * args.real_repeat
+    own, public = real[:n_own], real[n_own:]
+    train = [r[:3] for r in own if r[1] not in val_plates] * args.real_repeat + \
+        [r[:3] for r in public if r[1] not in val_plates]
     val = [r[:3] for r in real if r[1] in val_plates]
     print(f"Real plates kept for testing: {len(val_plates)} ({len(val)} pictures)")
 
