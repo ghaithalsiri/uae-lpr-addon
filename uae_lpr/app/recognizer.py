@@ -28,6 +28,7 @@ class RawRead:
     ocr_bgr: np.ndarray  # tight crop as fed to the OCR
     region: str | None = None  # emirate, from a custom UAE model's region head
     region_confidence: float = 0.0
+    box: tuple[float, float, float, float] | None = None  # the plate, in image pixels
 
 
 def _pad_box(box, shape, pad: float) -> tuple[int, int, int, int]:
@@ -517,7 +518,7 @@ class Recognizer:
             if r:
                 px1, py1, px2, py2 = _pad_box(roi, image.shape, 0.2)
                 return [RawRead(r[0], r[1], r[2], 1.0, image[py1:py2, px1:px2].copy(), tight,
-                                r[3], r[4])]
+                                r[3], r[4], tuple(float(v) for v in roi))]
             return []
 
         ox, oy, region = 0, 0, image
@@ -542,5 +543,7 @@ class Recognizer:
                 continue
             px1, py1, px2, py2 = _pad_box(box, region.shape, 0.2)
             out.append(RawRead(r[0], r[1], r[2], float(det.confidence),
-                               region[py1:py2, px1:px2].copy(), tight.copy(), r[3], r[4]))
+                               region[py1:py2, px1:px2].copy(), tight.copy(), r[3], r[4],
+                               (ox + b.x1 / scale, oy + b.y1 / scale,
+                                ox + b.x2 / scale, oy + b.y2 / scale)))
         return out

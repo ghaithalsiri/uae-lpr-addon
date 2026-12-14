@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.6.8
+- **A fix no longer turns one of your cars into another.** When a car arrived and the plate of
+  your other car (parked in the picture) was read, fixing the read taught "that plate means
+  this car", so every later read of your parked car was shown as the arriving one. Now a fix
+  whose read is exactly the plate of another car you know is not learned as a misread, an
+  exact read of a car you know always beats a learned misread, and such lessons saved by
+  older versions are forgotten at start (with the character mix-ups they added).
+- **A fix that changes most of the plate teaches no character mix-ups.** It is another car's
+  plate, not a misread (more than 2 characters changed); the exact read is still remembered.
+- **A parked car's plate is skipped for other cars.** A plate another car's visit saw at the
+  same spot in the picture (in the last 24 hours), and that isn't on the arriving car's own
+  Frigate box, is a parked car's: it is no longer read for the arriving car. The parked car is
+  still read when it leaves, its plate being on its own box. Logged as
+  `... is a parked car's plate (same spot as before), not this car's: skipped`.
+
 ## 0.6.7
 - **New option `clear_read_confidence` (default 0.7): wait for a clear read.** A car's plate
   read far away and blurry (e.g. your car at 49%) was decided on at once, gate and message

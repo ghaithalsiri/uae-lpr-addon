@@ -26,6 +26,20 @@ from .vehicle import vehicle_colour
 
 log = logging.getLogger(__name__)
 TRUSTED_SOURCES = ("config", "user")
+# A fix changing more characters than this is another car's plate, not a misread.
+MAX_LEARNED_EDITS = 2
+# A plate seen at the same spot by another car's event in this time is a parked car.
+PARKED_SECONDS = 24 * 3600
+
+
+@dataclass
+class Spot:
+    """Where a plate was seen in a camera's picture (fractions of the picture)."""
+    digits: str
+    x: float
+    y: float
+    event_id: str
+    seen: float
 
 
 @dataclass
@@ -47,6 +61,7 @@ class EventState:
     body_confidence: float = 0.0
     appearance: np.ndarray | None = None
     waited_for_clear: bool = False  # logged once: a far/blurry read held back
+    parked_logged: set = field(default_factory=set)  # parked plates already logged
     unsure_sent: bool = False  # an early "unsure read" message went out (car still there)
 
 
@@ -60,6 +75,7 @@ class Processor:
         self.classifier = classifier
         self.recognizer = recognizer
         self.events: dict[str, EventState] = {}
+        self._spots: dict[str, list[Spot]] = {}  # camera -> plates seen, for parked cars
         self._lock = threading.RLock()
         self.publishers: list[Callable[[dict, bytes | None], None]] = []
         # Body type and appearance: one small model run per car (optional).
@@ -74,6 +90,8 @@ class Processor:
     # ================================================================ frames
     def frame_from_raw(self, raw: RawRead) -> FrameRead | None:
         fr = self._frame(raw.text, raw.confidence, "ocr", raw.plate_bgr)
+        if fr is not None:
+            fr.plate_box = raw.box
         if fr and raw.region in EMIRATES:
             fr.region, fr.region_confidence = raw.region, raw.region_confidence
         return fr
@@ -160,7 +178,9 @@ class Processor:
             self._maybe_publish(st, final=False)
 
     def add_image(self, event_id: str, camera: str, label: str, image: np.ndarray,
-                  roi=None, roi_is_plate=False) -> None:
+                  roi=None, roi_is_plate=False, car_box=None) -> None:
+        """``car_box`` is Frigate's latest box of this car, when ``roi`` (the area
+        read) is wider than the car."""
         st = self.event_state(event_id, camera, label)
         st.last_frame = time.time()
         st.frames_analysed += 1
@@ -168,6 +188,10 @@ class Processor:
         frames = self.analyse_image(image, roi, roi_is_plate)
         log.debug("event %s frame %d: %s (%.0f ms)", event_id, st.frames_analysed,
                   [f.raw_text for f in frames], (time.perf_counter() - t0) * 1000)
+        if car_box is None and roi is not None and not roi_is_plate:
+            car_box = roi
+        frames = [f for f in frames
+                  if not self._parked(st, f, image.shape, None if roi_is_plate else car_box)]
         # Keep a picture of the car even when no plate is found in this frame: it is
         # shown in the UI and HA when only Frigate's LPR text reads the plate.
         car = None
@@ -196,6 +220,39 @@ class Processor:
             # After the plate is published, so the gate and Home Assistant don't wait
             # for the body type and look (the next frames and the final read use them).
             self._analyse_vehicle(st, car)
+
+    def _parked(self, st: EventState, fr: FrameRead, shape, car_box) -> bool:
+        """The plate of a car parked in the picture, not this car's: another car's
+        event saw the same plate at the same spot, and it isn't on this car (Frigate's
+        box). Every plate seen is remembered for the next cars."""
+        digits = "".join(c for c in normalize(fr.raw_text) if c.isdigit())
+        if fr.plate_box is None or len(digits) < 3:
+            return False
+        h, w = shape[:2]
+        x1, y1, x2, y2 = fr.plate_box
+        x, y = (x1 + x2) / 2, (y1 + y2) / 2
+        fx, fy, tol = x / w, y / h, max(0.015, 0.5 * (x2 - x1) / w)
+        now = time.time()
+        with self._lock:
+            spots = self._spots.setdefault(st.camera, [])
+            spots[:] = [s for s in spots if now - s.seen < PARKED_SECONDS][-200:]
+            near = [s for s in spots if s.digits == digits
+                    and abs(s.x - fx) < tol and abs(s.y - fy) < tol]
+            for s in near:
+                s.seen = now
+            if not any(s.event_id == st.event_id for s in near):
+                spots.append(Spot(digits, fx, fy, st.event_id, now))
+        if not any(s.event_id != st.event_id for s in near) or car_box is None:
+            return False
+        bx1, by1, bx2, by2 = [float(v) for v in car_box]
+        bw, bh = bx2 - bx1, by2 - by1
+        if bx1 + 0.1 * bw <= x <= bx2 - 0.1 * bw and by1 <= y <= by2 + 0.1 * bh:
+            return False  # on this car: it is this car, back at its usual spot
+        if fr.raw_text not in st.parked_logged:
+            st.parked_logged.add(fr.raw_text)
+            log.info("%s [%s] %s is a parked car's plate (same spot as before), "
+                     "not this car's: skipped", st.camera, st.event_id, fr.raw_text)
+        return True
 
     def _analyse_vehicle(self, st: EventState, car: np.ndarray) -> None:
         st.body_type, st.body_confidence, st.appearance = self.vehicle_model.analyse(car)
@@ -493,13 +550,24 @@ class Processor:
 
     # ============================================================= learning
     def _learn_text(self, raw: str, plate: Plate) -> None:
-        if not raw:
+        text = normalize(raw)
+        if not text:
             return
-        for a, b in align(normalize(raw), plate.compact):
-            self.knowledge.confusion.add(a, b)
-            self.storage.add_confusion(a, b)
+        if self.knowledge.is_other_known(text, plate):
+            # The OCR read another car you know (one parked in the picture, say):
+            # remembering "A 12345 means this car" would turn that car into this one.
+            log.info("Not learned as a misread of %s: %s is another car you know, "
+                     "probably in the picture too", plate.display, text)
+            return
+        pairs = align(text, plate.compact)
+        if sum(a != b for a, b in pairs) <= MAX_LEARNED_EDITS:
+            # Only misreads a camera really makes: a fix that changes most of the plate
+            # is another car's plate, not a lesson in which characters look alike.
+            for a, b in pairs:
+                self.knowledge.confusion.add(a, b)
+                self.storage.add_confusion(a, b)
         self.knowledge.add_alias(raw, plate)
-        self.storage.save_alias(normalize(raw), plate)
+        self.storage.save_alias(text, plate)
 
     def _learn_read(self, read: dict, plate: Plate, status: str, remember: bool, name: str) -> dict:
         self._learn_text(read.get("raw_text") or "", plate)

@@ -189,12 +189,21 @@ class Knowledge:
         with the same number and another letter code (A 12345 vs B 12345)."""
         return not any(c.isalpha() for c in normalize(ocr_text)) and self.shares_number(plate)
 
+    def is_other_known(self, ocr_text: str, plate: Plate) -> bool:
+        """The read is exactly the plate of another car you know: it was that car
+        (e.g. parked in the picture), not a misread of ``plate``."""
+        text = normalize(ocr_text)
+        with self._lock:
+            return any(kp.plate.compact == text != plate.compact for kp in self.known.values())
+
     def lookup_alias(self, ocr_text: str) -> Plate | None:
         if self.number_is_ambiguous(ocr_text):
             return None
         alias = self.aliases.get(normalize(ocr_text))
         if alias is not None and self.code_unreadable_for(ocr_text, alias):
             return None  # e.g. a learned "62345 -> B 12345" can't rule out A 12345
+        if alias is not None and self.is_other_known(ocr_text, alias):
+            return None  # an exact read of a car you know beats a learned misread
         return alias
 
     def match_known(self, ocr_text: str, emirate: str = UNKNOWN) -> Match | None:
@@ -254,6 +263,7 @@ class FrameRead:
     region_confidence: float = 0.0
     red_mark: float | None = None  # share of the plate covered by red (emirate.red_marks)
     red_shape: str | None = None  # "logo" (Abu Dhabi) or "word" (Ajman)
+    plate_box: tuple[float, float, float, float] | None = None  # where, in image pixels
 
 
 @dataclass

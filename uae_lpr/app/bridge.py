@@ -357,6 +357,14 @@ class Bridge:
             return info["camera"], info["label"], roi, is_plate, self.s.image_source
         return info["camera"], info["label"], widen_box(roi, is_plate), False, "latest"
 
+    def car_box(self, event_id: str):
+        """Frigate's latest box of the car itself (None when it is a plate box)."""
+        with self._jobs_lock:
+            info = self._active.get(event_id)
+            if info is None or info["roi_is_plate"]:
+                return None
+            return info["roi"]
+
     def _worker(self) -> None:
         while True:
             job = self.jobs.get()
@@ -383,7 +391,8 @@ class Bridge:
                 if img is None:
                     log.warning("Could not fetch an image for %s from %s", camera, self.s.frigate_url)
                     continue
-                self.p.add_image(event_id, camera, label, img, roi, roi_is_plate)
+                self.p.add_image(event_id, camera, label, img, roi, roi_is_plate,
+                                 None if roi_is_plate else self.car_box(event_id))
             except Exception:  # noqa: BLE001
                 log.exception("Processing job %s failed", job[:2])
 

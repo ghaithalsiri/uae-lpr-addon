@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 import json
+import logging
 import sqlite3
 import threading
 import time
 from pathlib import Path
 
 from .emirate import FEATURE_VERSION, EmirateClassifier
-from .learning import Knowledge, KnownPlate
+from .learning import Knowledge, KnownPlate, align
 from .uae_plates import UNKNOWN, Plate, parse_key
+
+log = logging.getLogger(__name__)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS reads (
@@ -509,6 +512,16 @@ class Storage:
             (raw, plate.emirate, plate.code, plate.number, time.time()),
         )
 
+    def _forget_alias(self, raw: str, truth: Plate, count: int) -> None:
+        """Undo a fix that taught "another car you know is this car" (its read was
+        that car's exact plate), and the character lessons it added."""
+        log.info("Forgetting a learned misread: %s is another car you know, not %s",
+                 raw, truth.display)
+        self._exec("DELETE FROM aliases WHERE raw=?", (raw,))
+        for a, b in align(raw, truth.compact):
+            self._exec("UPDATE confusions SET count=MAX(0, count-?) WHERE ocr_char=? AND true_char=?",
+                       (count, a, b))
+
     def add_confusion(self, ocr_char: str, true_char: str, n: int = 1) -> None:
         self._exec(
             "INSERT INTO confusions VALUES (?,?,?) ON CONFLICT(ocr_char,true_char) "
@@ -533,7 +546,11 @@ class Storage:
             knowledge.add_known(KnownPlate(Plate(r["code"], r["number"], r["emirate"]),
                                            r["name"] or "", r["source"]))
         for r in self._query("SELECT * FROM aliases"):
-            knowledge.add_alias(r["raw"], Plate(r["code"], r["number"], r["emirate"]))
+            truth = Plate(r["code"], r["number"], r["emirate"])
+            if knowledge.is_other_known(r["raw"], truth):
+                self._forget_alias(r["raw"], truth, int(r["count"] or 1))
+                continue
+            knowledge.add_alias(r["raw"], truth)
         for r in self._query("SELECT * FROM confusions"):
             knowledge.confusion.add(r["ocr_char"], r["true_char"], r["count"])
         for r in self._query(

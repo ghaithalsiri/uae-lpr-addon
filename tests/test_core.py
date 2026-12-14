@@ -154,9 +154,10 @@ class StubRecognizer:
         if item is None:  # detector found no plate
             return []
         text, conf = item[:2]
-        region, rconf = item[2:] if len(item) > 2 else (None, 0.0)
+        region, rconf = item[2:4] if len(item) > 2 else (None, 0.0)
+        box = item[4] if len(item) > 4 else None  # where the plate is in the picture
         crop = self.crop if self.crop is not None else np.full((40, 160, 3), 240, np.uint8)
-        return [RawRead(text, conf, [conf] * len(text), 0.9, crop, crop, region, rconf)]
+        return [RawRead(text, conf, [conf] * len(text), 0.9, crop, crop, region, rconf, box)]
 
 
 @pytest.fixture
@@ -279,6 +280,74 @@ def test_low_confidence_kept_for_review_not_published(pipeline):
     assert not published
     rows = proc.storage.list_reads(status="review")
     assert rows and rows[0]["event_id"] == "ev7"
+
+
+def test_fix_to_another_car_is_not_learned_as_a_misread(pipeline):
+    # Another car (K 31642) arrived, but your car's plate (A 12345, parked in the
+    # picture) was read. Fixing the read must not teach "A12345 means K 31642".
+    proc, rec, published = pipeline
+    rec.queue = [("A12345", 0.9)]
+    proc.add_image("v1", "gate", "car", IMG, (100, 100, 500, 400))
+    proc.end_event("v1")
+    proc.correct(published[-1]["read_id"], Plate("K", "31642", "DXB"))
+    assert proc.knowledge.lookup_alias("A12345") is None
+    assert proc.storage._query("SELECT * FROM aliases") == []
+    assert proc.knowledge.confusion.totals.get("A", 0) == 0
+    rec.queue = [("A12345", 0.9)]
+    proc.add_image("v2", "gate", "car", IMG, (100, 100, 500, 400))
+    assert (published[-1]["number"], published[-1]["code"], published[-1]["match"]) == \
+        ("12345", "A", "exact")
+
+
+def test_wrong_alias_saved_before_is_forgotten(tmp_path):
+    st = Storage(tmp_path)
+    st.save_alias("A12345", Plate("K", "31642", "DXB"))  # saved by an older version
+    st.save_alias("X9Z77", Plate("K", "9277", "RAK"))  # a real misread: kept
+    for a, b in align("A12345", "K31642"):
+        st.add_confusion(a, b)
+    k = Knowledge()
+    st.load_into(k, EmirateClassifier(), [{"plate": "DXB A 12345", "name": "My car"}])
+    assert k.lookup_alias("A12345") is None and k.lookup_alias("X9Z77").number == "9277"
+    assert [r["raw"] for r in st._query("SELECT raw FROM aliases")] == ["X9Z77"]
+    assert sum(r["count"] for r in st._query("SELECT count FROM confusions")) == 0
+    m = k.match_known("A12345")
+    assert m.via == "exact" and m.known.plate.number == "12345"
+
+
+def test_exact_read_of_a_known_car_beats_an_alias():
+    k = Knowledge()
+    k.add_known(KnownPlate(Plate("A", "12345", "DXB"), "My car", "config"))
+    k.add_alias("A12345", Plate("K", "31642", "DXB"))
+    assert k.lookup_alias("A12345") is None
+    assert k.match_known("A12345").known.plate.code == "A"
+
+
+def test_far_fix_keeps_alias_but_teaches_no_characters(pipeline):
+    proc, rec, published = pipeline
+    rec.queue = [("Q88001", 0.9)]
+    proc.add_image("f1", "gate", "car", IMG, (100, 100, 500, 400))
+    proc.end_event("f1")
+    proc.correct(proc.storage.list_reads()[0]["id"], Plate("K", "31642", "DXB"))
+    assert proc.knowledge.lookup_alias("Q88001").number == "31642"
+    assert not proc.knowledge.confusion.totals
+
+
+def test_parked_car_plate_is_not_read_for_another_car(pipeline):
+    proc, rec, published = pipeline
+    spot = (900.0, 500.0, 1000.0, 530.0)  # your car's plate, parked
+    rec.queue = [("A12345", 0.9, None, 0.0, spot)]
+    proc.add_image("p1", "gate", "car", IMG, (800, 300, 1200, 600))  # it parks there
+    assert published[-1]["number"] == "12345"
+    n = len(published)
+    # Another car arrives on the left; only the parked plate is readable.
+    rec.queue = [("A12345", 0.9, None, 0.0, spot)] * 2
+    proc.add_image("p2", "gate", "car", IMG, (100, 100, 500, 400))
+    proc.add_image("p2", "gate", "car", IMG, (60, 100, 460, 400), car_box=(100, 100, 500, 400))
+    assert len(published) == n
+    # The parked car itself leaves: its plate is on its own box, so it is read.
+    rec.queue = [("A12345", 0.9, None, 0.0, spot)]
+    proc.add_image("p3", "gate", "car", IMG, (800, 300, 1200, 600))
+    assert published[-1]["event_id"] == "p3"
 
 
 def test_my_cars_last_visit(pipeline):
