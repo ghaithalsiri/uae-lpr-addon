@@ -114,6 +114,12 @@ one training run fits easily.
 9. Back in **Training**, at step 3 choose both files together and wait for the scores. Switch
    only if your model reads more test plates exactly than the current one.
 
+**Public datasets straight into Colab:** datasets that box every character of a plate hold each
+plate's text, so they need no checking. In the notebook's step 2, paste their Roboflow Universe
+links (ending in `/dataset/<version>`) in `DATASETS` and give your free Roboflow API key when asked
+(roboflow.com → Settings → API Keys). `USE_ADDON_SET = True` adds your add-on's training set too
+(recommended: it holds the test plates). Datasets without per-character boxes are skipped.
+
 If Colab says you have reached a usage limit, try again the next day. Your pictures are
 deleted when the Colab session ends (**Runtime → Disconnect and delete runtime** ends it now).
 

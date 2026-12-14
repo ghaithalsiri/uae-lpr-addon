@@ -28,6 +28,7 @@ import csv
 import importlib.util
 import os
 import random
+import re
 import shutil
 import subprocess
 import sys
@@ -192,6 +193,176 @@ def load_real(dataset: Path, work: Path) -> list[tuple[str, str, str, str]]:
     return rows
 
 
+# ------------------------------------------- public per-character datasets
+# Roboflow (YOLO export) datasets that box every character of a plate: the plate's text is
+# in the labels, so their plates are used as they are, with nothing to check by hand.
+EMIRATE_WORDS = [("DXB", ("dubai", "dxb")), ("AUH", ("abu", "dhabi", "auh", "abudabi")),
+                 ("SHJ", ("sharjah", "shj", "sharja")), ("AJM", ("ajman", "ajm")),
+                 ("UAQ", ("umm", "quwain", "uaq", "qaiwain")), ("RAK", ("ras", "khaimah", "rak")),
+                 ("FUJ", ("fujairah", "fuj", "fujeirah"))]
+PLATE_WORDS = ("plate", "licen", "number_plate", "lp")
+TEXT_RE = re.compile(r"^(?:[A-Z]{1,2}[0-9]{1,5}|[0-9]{1,7})$")
+
+
+def class_kind(name: str) -> tuple[str, str]:
+    """("char", "7") / ("emirate", "DXB") / ("plate", "") / ("other", "") for a class name."""
+    n = str(name).strip()
+    if len(n) == 1 and n.upper() in ALPHABET[:-1]:
+        return "char", n.upper()
+    low = n.lower()
+    for code, words in EMIRATE_WORDS:
+        if any(w in low for w in words):
+            return "emirate", code
+    if any(w in low for w in PLATE_WORDS):
+        return "plate", ""
+    return "other", ""
+
+
+def _read_names(root: Path) -> list[str]:
+    import yaml
+    for f in list(root.glob("data.yaml")) + list(root.rglob("data.yaml")):
+        names = (yaml.safe_load(f.read_text()) or {}).get("names")
+        if isinstance(names, dict):
+            names = [names[k] for k in sorted(names, key=int)]
+        if names:
+            return [str(n) for n in names]
+    return []
+
+
+def _boxes(label: Path, w: int, h: int) -> list[tuple[int, float, float, float, float]]:
+    """(class, x1, y1, x2, y2) in pixels; YOLO boxes or polygons."""
+    out = []
+    for line in label.read_text().split("\n"):
+        v = line.split()
+        if len(v) < 5:
+            continue
+        try:
+            c, nums = int(float(v[0])), [float(x) for x in v[1:]]
+        except ValueError:
+            continue
+        if len(nums) == 4:
+            cx, cy, bw, bh = nums
+            x1, y1, x2, y2 = cx - bw / 2, cy - bh / 2, cx + bw / 2, cy + bh / 2
+        else:
+            xs, ys = nums[0::2], nums[1::2]
+            x1, y1, x2, y2 = min(xs), min(ys), max(xs), max(ys)
+        out.append((c, x1 * w, y1 * h, x2 * w, y2 * h))
+    return out
+
+
+def plate_text(chars: list[tuple[str, float, float, float, float]]) -> str:
+    """The characters of one plate in reading order: the top row (code) first when the plate
+    has two rows, each row left to right. A code in a box left of the number comes first."""
+    if not chars:
+        return ""
+    hs = sorted(c[4] - c[2] for c in chars)
+    med = hs[len(hs) // 2] or 1.0
+    rows: list[list] = []
+    for c in sorted(chars, key=lambda c: (c[2] + c[4]) / 2):
+        cy = (c[2] + c[4]) / 2
+        if rows and abs(cy - rows[-1][-1][0]) < 0.6 * med:
+            rows[-1].append((cy, c))
+        else:
+            rows.append([(cy, c)])
+    return "".join(c[0] for row in rows for _, c in sorted(row, key=lambda t: t[1][1]))
+
+
+def _group(chars, plates) -> list[tuple[list, tuple | None]]:
+    """Characters per plate: by plate box when the dataset has one, else by distance."""
+    if plates:
+        groups = [([], p) for p in plates]
+        for ch in chars:
+            cx, cy = (ch[1] + ch[3]) / 2, (ch[2] + ch[4]) / 2
+            for g, p in groups:
+                if p[0] <= cx <= p[2] and p[1] <= cy <= p[3]:
+                    g.append(ch)
+                    break
+        return [(g, p) for g, p in groups if g]
+    hs = sorted(c[4] - c[2] for c in chars)
+    med = hs[len(hs) // 2] if hs else 1.0
+    groups: list[list] = []
+    for ch in sorted(chars, key=lambda c: c[1]):
+        for g in groups:
+            if any(abs((ch[1] + ch[3]) / 2 - (o[1] + o[3]) / 2) < 3 * med and
+                   abs((ch[2] + ch[4]) / 2 - (o[2] + o[4]) / 2) < 2.5 * med for o in g):
+                g.append(ch)
+                break
+        else:
+            groups.append([ch])
+    return [(g, None) for g in groups]
+
+
+def load_char_dataset(src: Path, work: Path, tag: str) -> tuple[list[tuple[str, str, str, str]], dict]:
+    """Plate crops and their text from a per-character YOLO dataset (folder or zip).
+    Returns rows (image_path, text, region, split) and counts of what was used/skipped."""
+    root = work / tag
+    if src.suffix == ".zip":
+        with zipfile.ZipFile(src) as zf:
+            zf.extractall(root)
+    else:
+        shutil.copytree(src, root)
+    names = _read_names(root)
+    kinds = [class_kind(n) for n in names]
+    stats = {"classes": names, "images": 0, "plates": 0, "skipped": 0, "with_emirate": 0}
+    if sum(1 for k, _ in kinds if k == "char") < 10:
+        stats["error"] = "not a per-character dataset (fewer than 10 character classes)"
+        return [], stats
+    (root / "crops").mkdir(exist_ok=True)
+    rows = []
+    for label in sorted(root.rglob("labels/*.txt")):
+        img_path = next((p for ext in (".jpg", ".jpeg", ".png", ".bmp", ".webp")
+                         for p in [label.parent.parent / "images" / (label.stem + ext)] if p.exists()), None)
+        if img_path is None:
+            continue
+        img = cv2.imread(str(img_path))
+        if img is None:
+            continue
+        stats["images"] += 1
+        h, w = img.shape[:2]
+        split = "val" if label.parent.parent.name.lower() in ("valid", "val", "test") else "train"
+        chars, plates, marks = [], [], []
+        for c, x1, y1, x2, y2 in _boxes(label, w, h):
+            if not 0 <= c < len(kinds):
+                continue
+            kind, value = kinds[c]
+            if kind == "char":
+                chars.append((value, x1, y1, x2, y2))
+            elif kind == "plate":
+                plates.append((x1, y1, x2, y2))
+            elif kind == "emirate":
+                marks.append((value, x1, y1, x2, y2))
+        for group, pbox in _group(chars, plates):
+            text = plate_text(group)
+            if not TEXT_RE.match(text):
+                stats["skipped"] += 1
+                continue
+            if pbox is None:  # no plate box: the characters, with room for the emirate
+                xs1, ys1 = min(c[1] for c in group), min(c[2] for c in group)
+                xs2, ys2 = max(c[3] for c in group), max(c[4] for c in group)
+                bh = ys2 - ys1
+                pbox = (xs1 - 0.6 * bh, ys1 - 0.35 * bh, xs2 + 0.25 * bh, ys2 + 0.35 * bh)
+            px1, py1, px2, py2 = pbox
+            pad_w, pad_h = 0.04 * (px2 - px1), 0.08 * (py2 - py1)
+            x1, y1 = int(max(0, px1 - pad_w)), int(max(0, py1 - pad_h))
+            x2, y2 = int(min(w, px2 + pad_w)), int(min(h, py2 + pad_h))
+            if x2 - x1 < 16 or y2 - y1 < 8:
+                stats["skipped"] += 1
+                continue
+            region = "Unknown"
+            for value, mx1, my1, mx2, my2 in marks:
+                mcx, mcy = (mx1 + mx2) / 2, (my1 + my2) / 2
+                if x1 - (x2 - x1) * 0.3 <= mcx <= x2 + (x2 - x1) * 0.3 and \
+                        y1 - (y2 - y1) <= mcy <= y2 + (y2 - y1):
+                    region = value
+                    break
+            name = f"{tag}/crops/{len(rows):06d}.jpg"
+            cv2.imwrite(str(work / name), img[y1:y2, x1:x2])
+            rows.append((name, text, region, split))
+            stats["plates"] += 1
+            stats["with_emirate"] += region != "Unknown"
+    return rows, stats
+
+
 def write_csv(path: Path, rows: list[tuple[str, str, str]]) -> None:
     with open(path, "w", newline="") as fh:
         w = csv.writer(fh)
@@ -201,7 +372,11 @@ def write_csv(path: Path, rows: list[tuple[str, str, str]]) -> None:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("dataset", type=Path, help="uae_lpr_dataset.zip from the add-on (Training tab)")
+    ap.add_argument("dataset", type=Path, nargs="?",
+                    help="uae_lpr_dataset.zip from the add-on (Training tab); optional with --chars")
+    ap.add_argument("--chars", type=Path, action="append", default=[],
+                    help="a public per-character plate dataset (Roboflow YOLO export, zip or folder); "
+                         "its labels give each plate's text, so nothing is checked by hand. Repeatable.")
     ap.add_argument("--out", type=Path, default=Path("uae_model"))
     ap.add_argument("--synthetic", type=int, default=20000, help="synthetic plates to add (0 = none)")
     ap.add_argument("--real-repeat", type=int, default=5,
@@ -217,7 +392,9 @@ def main() -> int:
         shutil.rmtree(work)
     (work / "synthetic").mkdir(parents=True)
 
-    real = load_real(args.dataset.resolve(), work.resolve())
+    if args.dataset is None and not args.chars:
+        ap.error("give the add-on's training set, --chars datasets, or both")
+    real = load_real(args.dataset.resolve(), work.resolve()) if args.dataset else []
     print(f"Real verified crops: {len(real)}")
     if any(split for *_, split in real):
         val_plates = {t for _, t, _, split in real if split == "val"}
@@ -225,6 +402,21 @@ def main() -> int:
         plates = sorted({t for _, t, _, _ in real})
         rng.shuffle(plates)
         val_plates = set(plates[: max(1, len(plates) // 7)]) if len(plates) > 7 else set()
+    for i, src in enumerate(args.chars):
+        rows, stats = load_char_dataset(src.resolve(), work.resolve(), f"chars{i}")
+        if stats.get("error"):
+            print(f"{src.name}: skipped, {stats['error']}. Classes: {stats['classes'][:40]}")
+            continue
+        print(f"{src.name}: {stats['plates']} plates from {stats['images']} pictures "
+              f"({stats['with_emirate']} with their emirate, {stats['skipped']} unreadable skipped)")
+        if real:
+            # The add-on's test plates decide whether the model is better: none of them
+            # may be trained on, and the add-on tests on its own plates only.
+            rows = [r for r in rows if r[1] not in val_plates]
+            rows = [(p, t, reg, "train") for p, t, reg, _ in rows]
+        else:
+            val_plates |= {t for _, t, _, split in rows if split == "val"}
+        real += rows
     # By plate, so the same car is never in both training and validation.
     train = [r[:3] for r in real if r[1] not in val_plates] * args.real_repeat
     val = [r[:3] for r in real if r[1] in val_plates]

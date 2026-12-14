@@ -218,6 +218,16 @@ Your own camera photos still matter most: they teach your cameras, angles and ni
    several downloads if asked). If nothing downloads: 📁 on the left → `uae_model` → ⋮ →
    **Download** for each file.
 
+**Public datasets straight into Colab (no Home Assistant step):** a dataset that boxes every
+character of a plate (classes `0`–`9`, `A`–`Z`) already holds each plate's text, so the notebook
+uses it as it is. In the notebook's step 2, paste the dataset's Roboflow Universe link (ending in
+`/dataset/<version>`) in `DATASETS`, and give your free Roboflow API key when asked (roboflow.com →
+**Settings → API Keys**). It prints how many plates it took from each dataset. Keep
+`USE_ADDON_SET = True` to add your add-on's training set too: your own cameras' plates, and the
+plates the add-on keeps aside to test the model. Datasets that only box the whole plate or the
+number (like *UAE Car Plates*) have no text and are skipped: import those in the Training tab.
+On your PC: `python tools/train_uae_ocr.py uae_lpr_dataset.zip --chars car-plate.v26i.yolov8.zip`.
+
 **Back in the add-on:**
 
 1. In **Training**, step 3, choose **both files together** (Ctrl or Cmd).
