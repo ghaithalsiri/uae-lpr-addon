@@ -218,7 +218,8 @@ Your own camera photos still matter most: they teach your cameras, angles and ni
    several downloads if asked). If nothing downloads: 📁 on the left → `uae_model` → ⋮ →
    **Download** for each file.
 
-**Public datasets straight into Colab (no Home Assistant step):** a dataset that boxes every
+**Public datasets straight into Colab (no Home Assistant step):** the notebook comes with
+"car plate" by zara hara (about 12,900 UAE plates, CC BY 4.0). A dataset that boxes every
 character of a plate (classes `0`–`9`, `A`–`Z`) already holds each plate's text, so the notebook
 uses it as it is. In the notebook's step 2, paste the dataset's Roboflow Universe link (ending in
 `/dataset/<version>`) in `DATASETS`, and give your free Roboflow API key when asked (roboflow.com →
