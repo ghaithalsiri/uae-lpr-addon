@@ -142,6 +142,10 @@ The raw JSON is also published on `uae_lpr/detection`.
 
 * `known: true` means only plates you registered yourself (in the options or the **Plates**
   tab). **Use this for gates and alarms.**
+* A plate with a valid **guest pass** is also `known: true`, with `guest: true` and
+  `guest_until` (seconds since 1970). An automation that should only open for your own cars
+  checks `guest` too; the built-in gate opens for a guest only if the pass is ticked
+  **🚪 Opens the gate**.
 * `seen_before: true` also covers plates the add-on learned from your reviews. It is
   useful for "visitor is back" notifications, but it is never trusted.
 
@@ -193,6 +197,8 @@ your two cars' names, never trust a stranger's car.
 | `waha_api_key` | – | WAHA's API key (`X-Api-Key`) |
 | `waha_session` | `default` | The WAHA session to send from |
 | `waha_chat_ids` | – | Who gets them: `971501234567@c.us`, a phone number (`+971 50 123 4567`) or a group (`…@g.us`) |
+| `watchdog` | `true` | Send a message (with your notifications) when the add-on stops working, and when it recovers. See [Health watchdog](#health-watchdog) |
+| `watchdog_quiet_hours` | `24` | Warn when Frigate sends no car events for this many hours. `0` turns this check off |
 | `known_plates` | – | `- plate: "DXB A 12345"` / `name: "My car"`. You can also add, rename and remove plates in the **Plates** tab; a name changed there wins over the one here |
 | `mqtt_*` | auto | Leave empty to use the Mosquitto add-on |
 
@@ -458,6 +464,27 @@ A plate can be copied, so use this for a driveway or garage gate, not as the onl
 house door. The `event.uae_lpr_plate` entity is still there for your own automations
 (see `examples/automations.yaml`).
 
+### Guest passes
+
+A visitor (family, a cleaner, a plumber) can be let in for a while without making them one
+of your cars. In **My cars → Guest passes**:
+
+1. Type the plate as it is written, with the emirate if you know it (`SHJ K 31642`,
+   `AUH 14 52731`; without the emirate, the emirate of a plate already seen with that code
+   and number is used).
+2. Give a name, and pick when it is valid: **From** (now by default) and **Until**, or the
+   quick buttons *Tonight 11 PM*, *24 hours*, *3 days*, *1 week*.
+3. Tick **🚪 Opens the gate** if the gate should open for it, and press **Add pass**.
+
+While the pass is valid the plate is treated like a trusted plate: `known: true` with
+`guest: true`, announced with the guest's name and `🎟 Guest pass, valid until …`, and the
+gate opens if ticked (the same strict rules as for your cars: a real read, on the arriving
+car, cameras and hours). Notifications count a guest as *others*, so with
+`notify_for: others` you are told when your guest arrives. Before the pass starts and after
+it ends, the plate is an ordinary plate again, and whatever the add-on knew about it before
+is back. The list shows each pass as *starts later*, *valid now* or *ended*; ended passes are
+removed after 30 days, or with **Remove**.
+
 ## Storage and pictures
 
 The add-on saves two pictures for each read, taken from Frigate: the plate and the car. They
@@ -479,8 +506,26 @@ Both ask before deleting and can't be undone. To clear old pictures automaticall
 `picture_days` (e.g. `14`); it runs every 6 hours with the same defaults. Unverified reads
 are already deleted after `keep_days`.
 
+## Health watchdog
+
+The add-on checks itself every minute and sends a message where your notifications go
+(WhatsApp through WAHA, or `notify_entity`) when:
+
+* **MQTT** has been disconnected for 5 minutes (no cars are read without it);
+* **Frigate**'s API doesn't answer twice in a row (it is asked every 5 minutes);
+* **no cars** came from Frigate for `watchdog_quiet_hours` (default 24): a camera, Frigate or
+  its MQTT connection stopped;
+* **errors** repeat: 5 or more within 10 minutes, with the last one in the message.
+
+A problem is sent once, again every 6 hours while it lasts, and a **recovered** message when
+it ends. The **Learning** tab's **Health** box shows each check now. With `watchdog: false`,
+or with no notifications set up, nothing is sent and problems are only shown there and
+logged (`Health: …`).
+
 ## Security
 
+* **Guest passes are temporary.** A guest's plate is `known` only between the pass's start
+  and end, and opens the gate only if that pass is ticked. Ended passes trust nothing.
 * The live view only reaches the cameras set in `cameras`, and only their picture and
   stream: it can't be used to read anything else from Frigate.
 

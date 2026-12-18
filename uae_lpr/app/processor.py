@@ -26,6 +26,9 @@ from .vehicle import vehicle_colour
 
 log = logging.getLogger(__name__)
 TRUSTED_SOURCES = ("config", "user")
+# Trusted for this read: your cars, and guests while their pass is valid (checked again
+# in resolve, so a pass that just ended is never trusted).
+TRUSTED_NOW = TRUSTED_SOURCES + ("guest",)
 # A fix changing more characters than this is another car's plate, not a misread.
 MAX_LEARNED_EDITS = 2
 # A plate seen at the same spot by another car's event in this time is a parked car.
@@ -101,7 +104,11 @@ class Processor:
         # Body type and appearance: one small model run per car (optional).
         self.vehicle_model = vehicle_model if vehicle_model and vehicle_model.available else None
         self.gallery = AppearanceGallery()
+        from .guests import GuestPasses
+        self.guests = GuestPasses(storage, knowledge)
+        self.guests.sync(force=True)
         self.notifier = None  # set by main when notifications are configured
+        self.health = None  # the health watchdog, set by main
         self.gate = None  # set by main when a gate is configured
         for r in storage.appearance_samples():
             self.gallery.add(Plate(r["code"] or "", r["number"] or "", r["emirate"] or UNKNOWN).key,
@@ -251,7 +258,7 @@ class Processor:
         """A read of one of your plates by a trained model: does the built-in model read
         its number in the same picture? (Not asked for other plates: it costs a read.)"""
         m = fr.match
-        if m is None or m.known.source not in TRUSTED_SOURCES or fr.ocr_bgr is None \
+        if m is None or m.known.source not in TRUSTED_NOW or fr.ocr_bgr is None \
                 or self.recognizer is None or not hasattr(self.recognizer, "second_opinion"):
             return
         text = self.recognizer.second_opinion(fr.ocr_bgr)
@@ -418,7 +425,10 @@ class Processor:
         # exact number with the code simply not read (common on Dubai plates).
         trusted = False
         via = vote.match.via if vote.match else None
-        if known is not None and known.source in TRUSTED_SOURCES:
+        guest = None
+        if known is not None and known.source == "guest":
+            guest = self.guests.pass_for(known.plate)
+        if known is not None and (known.source in TRUSTED_SOURCES or guest is not None):
             for fr in frames or [vote.best_frame]:
                 m = fr.match
                 if m is None or m.known.plate.key != known.plate.key:
@@ -481,6 +491,9 @@ class Processor:
             "match_distance": round(vote.match.distance, 2) if vote.match else None,
             "known": trusted,
             "doubt": doubt,
+            # A guest pass made this plate trusted for now (gate, name): until when.
+            "guest": bool(trusted and guest is not None),
+            "guest_until": guest["until"] if trusted and guest is not None else None,
             # Which of your plates it is (the read may lack the code): for gates.
             "known_key": known.plate.key if trusted and known is not None else None,
             "seen_before": known is not None or bool(possible),
@@ -541,6 +554,7 @@ class Processor:
                 "first_visit": visits == 0 and not result.get("possible")}
 
     def _maybe_publish(self, st: EventState, final: bool, learn: bool = True) -> None:
+        self.guests.sync()
         vote = st.voter.result()
         if vote is None:
             return

@@ -83,6 +83,12 @@ configuration:
   known_plates:
     name: Known plates
     description: 'Trusted plates, e.g. plate: "DXB A 12345", name: "My car". You can also add them in the web UI.'
+  watchdog:
+    name: Health watchdog
+    description: Send a message (WhatsApp or your notify entity) when the add-on stops working, MQTT or Frigate is down, no cars arrive for a long time, or errors repeat; and again when it recovers. See the Learning tab for the current health.
+  watchdog_quiet_hours:
+    name: Alert after hours without cars
+    description: Warn when Frigate sends no car events for this many hours (a camera or Frigate stopped). 0 turns this check off.
   keep_days:
     name: Keep unverified reads (days)
     description: Verified reads are kept forever, as training data.

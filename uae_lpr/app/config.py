@@ -42,6 +42,8 @@ DEFAULTS: dict = {
     "waha_session": "default",
     "waha_chat_ids": [],
     "known_plates": [],
+    "watchdog": True,
+    "watchdog_quiet_hours": 24,
     "keep_days": 30,
     "picture_days": 0,
     "mqtt_host": "",

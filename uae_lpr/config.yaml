@@ -1,5 +1,5 @@
 name: UAE Plate Recognition
-version: "0.6.11"
+version: "0.7.0"
 slug: uae_lpr
 description: Self-learning UAE licence plate recognition for Frigate (emirate, code and number)
 url: https://github.com/ghaithalsiri/uae-lpr-addon
@@ -58,6 +58,8 @@ options:
   waha_session: default
   waha_chat_ids: []
   known_plates: []
+  watchdog: true
+  watchdog_quiet_hours: 24
   keep_days: 30
   picture_days: 0
   log_level: info
@@ -96,6 +98,8 @@ schema:
   known_plates:
     - plate: str
       name: str?
+  watchdog: bool
+  watchdog_quiet_hours: int(0,720)
   picture_days: int(0,3650)
   keep_days: int(1,3650)
   mqtt_host: str?

@@ -87,6 +87,7 @@
   @media (prefers-color-scheme: dark) { .plate { border-color: #000; } }
   .meta { color: var(--muted); font-size: 12px; display: flex; gap: 10px; flex-wrap: wrap; }
   .chip { background: var(--chip); padding: 2px 8px; border-radius: 99px; font-size: 12px; }
+  table.guests { width: 100%; border-collapse: collapse; } table.guests td { padding: 6px 8px; vertical-align: middle; border-top: 1px solid var(--line, #2a2f3a); }
   .chip.ok { color: var(--accent); } .chip.bad { color: var(--danger); } .chip.warn { color: var(--warn); }
   .actions { display: flex; gap: 6px; flex-wrap: wrap; }
   .edit { display: none; gap: 6px; flex-wrap: wrap; align-items: center; }
@@ -435,7 +436,8 @@ async function renderKnown() {
 
 // My cars: your trusted plates as cards, with the car's picture, details and last visit.
 async function renderMyCars() {
-  const [all, gate] = await Promise.all([api("api/known"), api("api/gate").catch(() => ({ enabled: false }))]);
+  const [all, gate, guests] = await Promise.all([api("api/known"), api("api/gate").catch(() => ({ enabled: false })),
+                                                api("api/guests").catch(() => [])]);
   const rows = all.filter(r => r.trusted);
   const v = $("#view");
   const status = (x) => `<b style="color:${x.status === "opened" ? "#2e7d32" : x.status === "failed" ? "#c62828" : "#6b7280"}">${esc(x.status)}</b>`;
@@ -473,6 +475,7 @@ async function renderMyCars() {
         <input id="kcol" placeholder="Colour" list="colourlist" style="width:120px">
         <button class="btn primary" id="kadd">Add</button>
       </div></details>
+    ${guestBox(guests, gate)}
     <div class="grid">${rows.map((r, i) => `<div class="card mycar" data-i="${i}">
       ${r.last_picture ? `<img class="pic" loading="lazy" src="api/reads/${r.last_picture}/vehicle.jpg" alt="">` : `<div class="nopic">🚗</div>`}
       <div class="row">${plateHtml(r.emirate, r.code, r.number)}</div>
@@ -488,6 +491,7 @@ async function renderMyCars() {
     </div>`).join("") || `<div class="empty">No cars yet: add one above, or tick <b>My car (trusted)</b> when you fix a read.</div>`}</div>
     <datalist id="colourlist">${COLOURS.map(c => `<option value="${c}">`).join("")}</datalist>`;
   $("#gset").onclick = () => gateSettings(gate);
+  wireGuests();
   if ($("#gopen")) $("#gopen").onclick = async () => {
     if (!confirm(`Open ${gate.entity} now?`)) return;
     try { await post("api/gate/open"); toast("Gate opened"); } catch (e) { toast(e.message); }
@@ -533,6 +537,77 @@ async function renderMyCars() {
   v.querySelectorAll("button[data-key]").forEach(b => b.onclick = async () => {
     if (!confirm(`Remove ${b.dataset.name} from your cars? Its reads stay; it is no longer trusted.`)) return;
     await api(`api/known?key=${encodeURIComponent(b.dataset.key)}`, { method: "DELETE" }); renderMyCars();
+  });
+}
+
+// Guest passes: a plate trusted for a while (gate, name), e.g. a visitor until tonight.
+function localInput(t) {  // epoch seconds -> value for <input type="datetime-local">
+  const d = new Date(t * 1000), z = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}T${z(d.getHours())}:${z(d.getMinutes())}`;
+}
+function shortWhen(t) {
+  const d = new Date(t * 1000), today = new Date();
+  const day = d.toDateString() === today.toDateString() ? "today"
+    : d.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
+  return `${day} ${d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", hour12: true })}`;
+}
+function guestBox(guests, gate) {
+  const now = Date.now() / 1000;
+  const chip = { active: `<span class="chip ok">valid now</span>`, upcoming: `<span class="chip">starts later</span>`,
+                 expired: `<span class="chip">ended</span>` };
+  const live = guests.filter(g => g.status !== "expired").length;
+  return `<details class="card" style="margin-bottom:14px" id="guestcard" ${live ? "open" : ""}>
+    <summary><b>🎟 Guest passes</b>${live ? ` (${live})` : ""}</summary>
+    <p class="hint">A visitor's plate, trusted for a while: while the pass is valid it is announced with the
+    guest's name and${gate.enabled ? " can open the gate" : " would open the gate (set it up above)"}. Before and after,
+    it is an ordinary plate. Unlike your cars, guests are notified as "others".</p>
+    <div class="toolbar" style="margin:6px 0">
+      <input id="gplate" placeholder="Plate, e.g. DXB A 12345" style="width:170px">
+      <input id="gname" placeholder="Name, e.g. Driver" style="width:150px">
+      <label class="hint">From <input id="gstart" type="datetime-local" value="${localInput(now)}"></label>
+      <label class="hint">Until <input id="guntil" type="datetime-local"></label>
+    </div>
+    <div class="toolbar" style="margin:6px 0">
+      <span class="hint">Until:</span>
+      <button class="btn" data-until="tonight">Tonight 11 PM</button>
+      <button class="btn" data-until="24h">24 hours</button>
+      <button class="btn" data-until="3d">3 days</button>
+      <button class="btn" data-until="7d">1 week</button>
+      <label class="row"><input type="checkbox" id="ggate" checked> 🚪 Opens the gate</label>
+      <button class="btn primary" id="gadd">Add pass</button>
+    </div>
+    ${guests.length ? `<table class="guests"><tbody>${guests.map(g => `<tr>
+      <td>${plateHtml(g.emirate, g.code, g.number)}</td>
+      <td><b>${esc(g.name || "Guest")}</b>${g.notes ? `<div class="hint">${esc(g.notes)}</div>` : ""}</td>
+      <td>${chip[g.status] || ""}</td>
+      <td class="hint">${shortWhen(g.start)} → ${shortWhen(g.until)}</td>
+      <td>${g.opens_gate ? "🚪" : ""}</td>
+      <td><button class="btn danger" data-guest="${g.id}">Remove</button></td></tr>`).join("")}</tbody></table>`
+      : `<div class="hint">No guest passes.</div>`}
+  </details>`;
+}
+function wireGuests() {
+  if (!$("#gadd")) return;
+  document.querySelectorAll("button[data-until]").forEach(b => b.onclick = () => {
+    const start = new Date($("#gstart").value || Date.now()), d = new Date(start);
+    if (b.dataset.until === "tonight") { d.setHours(23, 0, 0, 0); if (d <= start) d.setDate(d.getDate() + 1); }
+    else d.setTime(start.getTime() + { "24h": 1, "3d": 3, "7d": 7 }[b.dataset.until] * 86400000);
+    $("#guntil").value = localInput(d.getTime() / 1000);
+  });
+  $("#gadd").onclick = async () => {
+    if (!$("#guntil").value) { toast("Choose until when the pass is valid"); return; }
+    try {
+      await post("api/guests", { plate: $("#gplate").value, name: $("#gname").value,
+                                 start: new Date($("#gstart").value || Date.now()).getTime() / 1000,
+                                 until: new Date($("#guntil").value).getTime() / 1000,
+                                 opens_gate: $("#ggate").checked });
+      toast("Guest pass added"); renderMyCars();
+    } catch (e) { toast(e.message); }
+  };
+  document.querySelectorAll("button[data-guest]").forEach(b => b.onclick = async () => {
+    if (!confirm("Remove this guest pass? The plate is no longer trusted.")) return;
+    try { await api(`api/guests/${b.dataset.guest}`, { method: "DELETE" }); renderMyCars(); }
+    catch (e) { toast(e.message); }
   });
 }
 
@@ -676,6 +751,22 @@ async function renderNotify() {
   };
 }
 
+async function renderHealth() {
+  const box = $("#healthbox");
+  if (!box) return;
+  let h;
+  try { h = await api("api/health"); } catch (e) { return; }
+  const checks = Object.values(h.checks || {});
+  if (!checks.length) return;
+  box.innerHTML = `<h2>Health ${h.ok ? `<span class="chip ok">all working</span>` : `<span class="chip bad">problem</span>`}</h2>
+    <p class="hint">${h.watchdog ? "The watchdog sends a message with your notifications when something stops working, and again when it recovers."
+      : "The watchdog's messages are off (add-on option <code>watchdog</code>); problems are only shown here and in the log."}</p>
+    <div style="overflow-x:auto"><table><tbody>
+    ${checks.map(c => `<tr><td>${c.ok ? "✅" : "⚠️"}</td><td>${esc(c.label)}</td>
+      <td>${esc(c.detail || "checking…")}</td></tr>`).join("")}
+    </tbody></table></div>`;
+}
+
 async function renderLearning() {
   setTimeout(renderNotify, 0);
   const s = await api("api/learning");
@@ -690,6 +781,7 @@ async function renderLearning() {
       <div class="stat"><b>${s.trusted_plates} / ${s.learned_plates}</b><span>trusted / learned plates</span></div>
       <div class="stat"><b>${s.aliases}</b><span>learned misread → plate fixes</span></div>
     </div>
+    <div id="healthbox"></div>
     <div class="toolbar" id="notifybox"></div>
     <p class="hint">OCR model: <code>${esc(s.ocr_model)}</code> · running on <code>${esc(s.inference_device)}</code>
       · body type and appearance: ${s.vehicle_model ? `on (CPU${s.vehicle_model_ms ? `, ${s.vehicle_model_ms} ms per car` : ""}), ${s.cars_learned} of your cars learned by look` : "off"}</p>
@@ -719,6 +811,7 @@ async function renderLearning() {
     train on Google Colab and switch to your model.</p>
     <h3 id="storage">Storage and pictures</h3>
     <div id="storagebox"><p class="hint">Measuring…</p></div>`;
+  renderHealth();
   renderStorage();
   $("#totraining").onclick = (e) => { e.preventDefault(); tab = "training"; render(); };
 }

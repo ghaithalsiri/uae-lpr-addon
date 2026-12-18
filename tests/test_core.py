@@ -1446,3 +1446,198 @@ def test_frigate_018_plate_list_still_reads_the_car(pipeline):
     b._on_event(_event("ev-l", kind="new", recognized_license_plate=["A12345", 0.9]))
     assert b.jobs.get_nowait() == ("frame", "ev-l")
     assert "A12345" in proc.events["ev-l"].frigate_texts
+
+
+# ------------------------------------------------------------------ guest passes
+def test_guest_pass_is_trusted_only_while_valid(pipeline):
+    import time as _t
+    proc, rec, published = pipeline
+    now = _t.time()
+    g = proc.guests.add(Plate("K", "31642", "DXB"), "Driver", now - 60, now + 3600)
+    assert g["status"] == "active" and g["opens_gate"]
+    rec.queue = [("K31642", 0.95)]
+    proc.add_image("g1", "gate", "car", IMG, (100, 100, 500, 400))
+    r = published[-1]
+    assert r["known"] and r["guest"] and r["name"] == "Driver" and r["guest_until"] == g["until"]
+    assert r["known_key"] in proc.guests.gate_keys()
+    # The pass ends: an ordinary plate again (seen before, never trusted).
+    proc.storage._exec("UPDATE guest_passes SET until=? WHERE id=?", (now - 1, g["id"]))
+    proc.guests.sync(force=True)
+    rec.queue = [("K31642", 0.95)]
+    proc.add_image("g2", "gate", "car", IMG, (100, 100, 500, 400))
+    assert not published[-1]["known"] and not published[-1]["guest"]
+    assert published[-1]["seen_before"] and proc.guests.gate_keys() == set()
+
+
+def test_guest_pass_not_started_yet_and_removed(pipeline):
+    import time as _t
+    proc, rec, published = pipeline
+    now = _t.time()
+    g = proc.guests.add(Plate("K", "31642", "DXB"), "Tomorrow", now + 86400, now + 2 * 86400)
+    assert g["status"] == "upcoming" and proc.guests.gate_keys() == set()
+    rec.queue = [("K31642", 0.95)] * 3
+    for _ in range(3):
+        proc.add_image("g3", "gate", "car", IMG, (100, 100, 500, 400))
+    assert not [r for r in published if r.get("known")]
+    g2 = proc.guests.add(Plate("B", "61473", "DXB"), "", now - 10, now + 60, opens_gate=False)
+    assert g2["key"] not in proc.guests.gate_keys()
+    assert proc.guests.remove(g2["id"]) and not proc.guests.remove(g2["id"])
+
+
+def test_guest_pass_rules():
+    import time as _t
+    from app.guests import GuestPasses
+    from app.storage import Storage as _S
+    import tempfile
+    k = Knowledge()
+    k.add_known(KnownPlate(Plate("K", "31642", "SHJ"), "", "learned"))
+    gp = GuestPasses(_S(tempfile.mkdtemp()), k)
+    now = _t.time()
+    with pytest.raises(ValueError):
+        gp.add(Plate("K", "31642"), "x", now, now - 5)          # ends before it starts
+    with pytest.raises(ValueError):
+        gp.add(Plate("K", "31642"), "x", now - 100, now - 50)   # already over
+    g = gp.add(Plate("K", "31642"), "Visitor", now - 5, now + 60)  # emirate taken from the plate seen
+    assert g["emirate"] == "SHJ" and k.known["SHJ K 31642"].source == "guest"
+    gp.storage.delete_guest(g["id"])
+    gp.sync(force=True)
+    assert k.known["SHJ K 31642"].source == "learned"  # back to what it was
+
+
+def test_guest_notified_as_others():
+    from app.notify import format_message, wanted
+    r = {"display": "Dubai K 31642", "name": "Driver", "known": True, "guest": True,
+         "guest_until": 1_900_000_000, "camera": "gate", "timestamp": 1_800_000_000}
+    assert wanted(r, "others") and not wanted(r, "mine")
+    title, msg = format_message(r)
+    assert "Driver" in title and "Guest pass, valid until" in msg and "Your car" not in msg
+
+
+# --------------------------------------------------------------- health watchdog
+class _Clock:
+    def __init__(self, t=1_000_000.0):
+        self.t = t
+
+    def __call__(self):
+        return self.t
+
+
+class _FakeFrigate:
+    base = "http://frigate:5000"
+
+    def __init__(self):
+        self.up = True
+
+    def cameras(self):
+        if not self.up:
+            raise OSError("connection refused")
+        return ["driveway"]
+
+
+class _FakeBridge:
+    def __init__(self):
+        self.connected = True
+        self.last_event = 0.0
+        self.frigate = _FakeFrigate()
+
+
+class _FakeNotifier:
+    enabled = True
+
+    def __init__(self):
+        self.sent = []
+
+    def send(self, title, body, image=None):
+        self.sent.append((title, body))
+        return True
+
+
+def _watchdog(quiet_hours=24):
+    from app.health import ErrorCounter, Watchdog
+    clock, bridge, notifier = _Clock(), _FakeBridge(), _FakeNotifier()
+    errors = ErrorCounter(clock=clock)
+    dog = Watchdog(bridge, notifier, errors, quiet_hours=quiet_hours, clock=clock)
+    return dog, clock, bridge, notifier, errors
+
+
+def test_watchdog_mqtt_alerts_after_grace_and_recovers():
+    dog, clock, bridge, notifier, _ = _watchdog()
+    assert dog.tick() == [] and dog.status()["ok"]
+    bridge.connected = False
+    clock.t += 60
+    assert dog.tick() == []  # a short reconnect is not reported
+    clock.t += 5 * 60
+    sent = dog.tick()
+    assert [s[0] for s in sent] == ["mqtt"] and "MQTT" in notifier.sent[-1][0]
+    clock.t += 60
+    assert dog.tick() == []  # not repeated every minute
+    clock.t += 6 * 3600
+    assert [s[0] for s in dog.tick()] == ["mqtt"]  # reminder after 6 hours
+    bridge.connected = True
+    clock.t += 60
+    sent = dog.tick()
+    assert sent and "recovered" in sent[0][1] and dog.status()["checks"]["mqtt"]["ok"]
+
+
+def test_watchdog_frigate_needs_two_failures():
+    dog, clock, bridge, notifier, _ = _watchdog()
+    dog.tick()
+    bridge.frigate.up = False
+    clock.t += 5 * 60
+    assert dog.tick() == []  # one failure could be a restart
+    clock.t += 5 * 60
+    sent = dog.tick()
+    assert [s[0] for s in sent] == ["frigate"] and "frigate:5000" in sent[0][2]
+    bridge.frigate.up = True
+    clock.t += 5 * 60
+    assert "recovered" in dog.tick()[0][1]
+
+
+def test_watchdog_quiet_hours():
+    dog, clock, bridge, notifier, _ = _watchdog(quiet_hours=2)
+    clock.t += 3600
+    bridge.last_event = clock.t
+    assert dog.tick() == []
+    clock.t += 3 * 3600
+    bridge.frigate.up = True
+    sent = dog.tick()
+    assert [s[0] for s in sent] == ["quiet"]
+    bridge.last_event = clock.t
+    clock.t += 60
+    assert "recovered" in dog.tick()[0][1]
+    off, c2, b2, n2, _ = _watchdog(quiet_hours=0)
+    c2.t += 100 * 3600
+    assert off.tick() == []
+
+
+def test_watchdog_counts_errors():
+    import logging
+    dog, clock, bridge, notifier, errors = _watchdog()
+    lg = logging.getLogger("uae_lpr.test_health")
+    lg.addHandler(errors)
+    try:
+        for _ in range(4):
+            lg.error("Reading failed\nTraceback...")
+        assert dog.tick() == []
+        lg.error("Reading failed again")
+        sent = dog.tick()
+        assert [s[0] for s in sent] == ["errors"] and "Reading failed again" in sent[0][2]
+        assert "Traceback" not in sent[0][2]
+        clock.t += 11 * 60
+        assert "recovered" in dog.tick()[0][1]
+    finally:
+        lg.removeHandler(errors)
+
+
+def test_watchdog_without_notifications_only_logs():
+    from app.health import Watchdog
+    bridge = _FakeBridge()
+    bridge.connected = False
+    clock = _Clock()
+    dog = Watchdog(bridge, None, None, clock=clock)
+    clock.t += 10 * 60
+    dog.tick()
+    clock.t += 60
+    dog.tick()
+    st = dog.status()
+    assert not st["ok"] and not st["checks"]["mqtt"]["ok"]

@@ -26,6 +26,9 @@ def main() -> None:
         format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
     )
     log = logging.getLogger("uae_lpr")
+    from .health import ErrorCounter
+    errors = ErrorCounter()
+    logging.getLogger().addHandler(errors)  # the health watchdog counts errors
     log.info("UAE Plate Recognition %s", os.environ.get("UAE_LPR_VERSION", "dev"))
     # Third-party chatter.
     for noisy in ("open_image_models", "fast_plate_ocr", "aiohttp.access"):
@@ -112,7 +115,8 @@ def main() -> None:
         storage.set_setting("gate", saved)
         log.info("Gate settings moved from the add-on options to My cars → Gate settings")
     gate.configure(saved or {})
-    gate.allowed = storage.gate_plates
+    # Your cars ticked in My cars, and guests whose valid pass opens the gate.
+    gate.allowed = lambda: storage.gate_plates() | processor.guests.gate_keys()
     gate.notifier = notifier
     processor.gate = gate
     processor.publishers.insert(0, gate)  # first: open the gate before anything else
@@ -122,6 +126,14 @@ def main() -> None:
                  f", {gate.hours_text}" if gate.hours else "")
     bridge = Bridge(settings, processor, resolve_mqtt(settings))
     bridge.start()
+    from .health import Watchdog
+    health = Watchdog(bridge, notifier, errors, quiet_hours=float(settings.watchdog_quiet_hours or 0),
+                      enabled=bool(settings.watchdog))
+    processor.health = health
+    health.start()
+    log.info("Health watchdog: %s", "on, messages sent with your notifications" if settings.watchdog
+             and notifier.enabled else "on, problems only logged (no notifications set up)"
+             if settings.watchdog else "off, problems only logged")
 
     async def run_in_thread(fn, *args):
         return await asyncio.get_running_loop().run_in_executor(None, fn, *args)

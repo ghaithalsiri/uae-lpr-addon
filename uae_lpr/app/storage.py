@@ -59,6 +59,14 @@ CREATE TABLE IF NOT EXISTS training_samples (
     emirate TEXT, code TEXT, number TEXT,
     source TEXT DEFAULT 'upload'          -- upload: a camera photo labelled in Training
 );
+CREATE TABLE IF NOT EXISTS guest_passes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    emirate TEXT, code TEXT, number TEXT,
+    name TEXT, notes TEXT,
+    start REAL, until REAL,                -- valid from .. to (epoch seconds)
+    opens_gate INTEGER DEFAULT 1,
+    created REAL
+);
 CREATE TABLE IF NOT EXISTS confusions (
     ocr_char TEXT, true_char TEXT, count INTEGER,
     PRIMARY KEY (ocr_char, true_char)
@@ -485,6 +493,25 @@ class Storage:
         """Your trusted plates allowed to open the gate."""
         return {r["key"] for r in self._query(
             "SELECT key FROM known_plates WHERE open_gate=1 AND source IN ('config','user')")}
+
+    # ------------------------------------------------------- guest passes
+    def add_guest(self, plate: Plate, name: str, start: float, until: float,
+                  opens_gate: bool = True, notes: str = "") -> int:
+        return self._exec(
+            "INSERT INTO guest_passes (emirate,code,number,name,notes,start,until,opens_gate,created) "
+            "VALUES (?,?,?,?,?,?,?,?,?)",
+            (plate.emirate, plate.code, plate.number, name, notes, float(start), float(until),
+             1 if opens_gate else 0, time.time())).lastrowid
+
+    def list_guests(self, keep_expired_days: float = 30) -> list[dict]:
+        """Guest passes, newest first; passes that ended more than ``keep_expired_days``
+        ago are removed."""
+        self._exec("DELETE FROM guest_passes WHERE until<?",
+                   (time.time() - keep_expired_days * 86400,))
+        return self._query("SELECT * FROM guest_passes ORDER BY start DESC, id DESC")
+
+    def delete_guest(self, guest_id: int) -> bool:
+        return bool(self._exec("DELETE FROM guest_passes WHERE id=?", (int(guest_id),)).rowcount)
 
     def delete_known(self, key: str) -> None:
         self._exec("DELETE FROM known_plates WHERE key=?", (key,))

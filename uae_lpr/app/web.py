@@ -162,6 +162,34 @@ def build_app(processor: Processor, run_in_thread) -> web.Application:
         _save_details(key, b)
         return web.json_response({"ok": True})
 
+    # ------------------------------------------------------- guest passes
+    @routes.get("/api/guests")
+    async def guests(_):
+        return web.json_response(p.guests.list())
+
+    @routes.post("/api/guests")
+    async def add_guest(req):
+        """A guest pass: plate, name, valid from/until (epoch seconds, the browser's time)."""
+        b = await _body(req)
+        plate = parse_key(str(b.get("plate", "")))
+        if plate is None:
+            raise web.HTTPBadRequest(text="Could not read the plate: use e.g. 'DXB A 12345' or 'A 12345'")
+        try:
+            start = float(b.get("start") or time.time())
+            until = float(b["until"])
+            g = p.guests.add(plate, str(b.get("name", ""))[:60], start, until,
+                             bool(b.get("opens_gate", True)), str(b.get("notes", ""))[:200])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise web.HTTPBadRequest(text=str(exc) if isinstance(exc, ValueError) else
+                                     "Give the time the pass ends") from exc
+        return web.json_response(g)
+
+    @routes.delete(r"/api/guests/{gid:\d+}")
+    async def delete_guest(req):
+        if not p.guests.remove(int(req.match_info["gid"])):
+            raise web.HTTPNotFound(text="Guest pass not found")
+        return web.json_response({"ok": True})
+
     @routes.get("/api/colours")
     async def colours(_):
         return web.json_response(COLOURS)
@@ -276,6 +304,12 @@ def build_app(processor: Processor, run_in_thread) -> web.Application:
     @routes.get("/api/learning")
     async def learning(_):
         return web.json_response(p.learning_summary())
+
+    @routes.get("/api/health")
+    async def health(_):
+        if p.health is None:
+            return web.json_response({"ok": True, "watchdog": False, "checks": {}})
+        return web.json_response(p.health.status())
 
     @routes.post("/api/test")
     async def test(req):

@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.7.0
+- **Guest passes.** In **My cars → Guest passes**, let a visitor's plate in for a while:
+  type the plate and a name, pick until when (*Tonight 11 PM*, *24 hours*, *3 days*, *1 week*
+  or your own dates and times) and whether it opens the gate. While the pass is valid the
+  plate is trusted like your cars (`known: true`, plus `guest: true` and `guest_until`),
+  announced with the guest's name and "🎟 Guest pass, valid until …", and opens the gate if
+  ticked, with the same strict checks as your cars (a real read, on the arriving car,
+  confirmed, gate cameras and hours). Notifications count guests as *others*. Before and
+  after the pass the plate is an ordinary plate again. Ended passes are removed after 30 days.
+- **Health watchdog.** The add-on checks itself every minute and sends a message where your
+  notifications go when MQTT is disconnected for 5 minutes, Frigate's API doesn't answer,
+  no cars came from Frigate for `watchdog_quiet_hours` (default 24), or errors repeat (5 in
+  10 minutes); again every 6 hours while it lasts, and "recovered" when it ends. The
+  **Learning** tab shows a **Health** box. New options: `watchdog` (default on) and
+  `watchdog_quiet_hours` (`0` turns that check off).
+
 ## 0.6.11
 - **Fix: Frigate 0.17+/0.18 plate text stopped cars being read.** Frigate now sends its own
   plate read (`recognized_license_plate`) as a `[text, score]` list; the add-on expected plain

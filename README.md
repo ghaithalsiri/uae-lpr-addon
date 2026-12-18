@@ -32,6 +32,12 @@ cameras and returns the emirate, the category code and the number (`Dubai A 1234
   **🚪 Opens the gate** on a car, and the add-on opens it when it reads that plate: only your
   trusted cars, only on the cameras and hours you choose (12-hour times), with a message each
   time. No automation to write.
+* **Guest passes.** Let a visitor's plate in for a while (tonight, 24 hours, a week, or your
+  own dates): during the pass it is announced with the guest's name and, if you tick it,
+  opens the gate. Before and after, it is an ordinary plate.
+* **Health watchdog.** A message on WhatsApp or your notify entity when something stops
+  working (MQTT or Frigate down, no cars for a day, repeated errors), and again when it
+  recovers. The Learning tab shows the current health.
 * **Car details and search.** Add the make, model, colour and notes to your plates. Every
   read's car colour is measured, and you can search and filter by plate, name, model,
   colour, notes and emirate.
@@ -69,7 +75,7 @@ The panel draws each read in its emirate's design, with its logo: Dubai's DUBAI 
 red logo, Sharjah's name, Ajman's flag and red AJMAN, Umm Al Quwain's blue logo, Fujairah's
 calligraphy, and Ras Al Khaimah's stacked calligraphy on a white plate.
 
-![Plate designs](docs/images/emirates.png?v=0.6.11)
+![Plate designs](docs/images/emirates.png?v=0.7.0)
 
 Your registered plates always keep the emirate you gave them. Night (infrared) pictures have no
 colour, so the red marks only help in daylight. Set `default_emirate` for plates with no other
@@ -94,29 +100,31 @@ The panel has eight tabs:
 **Review.** Confirm, fix, reject or delete each read. Every answer teaches the recogniser. Each
 read shows the car's model, colour and body type, and when it arrived and left (`Arrived 8:30 → left 9:18 (48 min)`).
 
-![Review tab](docs/images/review.png?v=0.6.11)
+![Review tab](docs/images/review.png?v=0.7.0)
 
 **Fixing a read.** Set the emirate, code and number, make it one of your cars (trusted), and
 add the car's make and model, colour and notes, straight from Review or History.
 
-![Fixing a read](docs/images/review_fix.png?v=0.6.11)
+![Fixing a read](docs/images/review_fix.png?v=0.7.0)
 
 **Live.** Watch a camera live, with the last plate read on it underneath.
 
-![Live tab](docs/images/live.png?v=0.6.11)
+![Live tab](docs/images/live.png?v=0.7.0)
 
 **Visits.** Every car that came, day by day: when it arrived, when it left and how long it stayed.
 Tick *only my cars* for your own cars' comings and goings; click a row to open the read.
 
-![Visits tab](docs/images/visits.png?v=0.6.11)
+![Visits tab](docs/images/visits.png?v=0.7.0)
 
 **My cars.** Your own (trusted) cars as cards: the latest picture of each, its name, make and
 model, colour, body type and notes, its last visit, how often it came, and whether its look
 is learned yet. **✎ Edit** changes the name and details in place; **＋ Add a car** registers a
 new one; **Remove** stops trusting it. The gate box shows each car at the gate and whether it
-opened, or why not, and has an **Open gate now** button.
+opened, or why not, and has an **Open gate now** button. **🎟 Guest passes** lets a visitor's
+plate in for a while (tonight, 24 hours, a week or your own dates), and opens the gate for it
+if you tick it.
 
-![My cars tab](docs/images/mycars.png?v=0.6.11)
+![My cars tab](docs/images/mycars.png?v=0.7.0)
 
 **Gate settings** (in My cars). Pick the gate from your Home Assistant entities: covers,
 switches, lights, buttons, locks or scripts, gates and garage doors first, with search. A
@@ -127,33 +135,33 @@ and the rules. Then tick **🚪 Opens the gate** on the cars that may open it. W
 message each time the gate opens*, a short "🚪 Gate opened" text goes where your notifications
 go (WhatsApp through WAHA, or your notify entity).
 
-![Gate settings](docs/images/gate_settings.png?v=0.6.11)
+![Gate settings](docs/images/gate_settings.png?v=0.7.0)
 
 **Search.** Find reads by plate, name, car model, colour, body type or notes, and filter by car
 colour, body type and emirate (Review and History).
 
-![Searching History](docs/images/search.png?v=0.6.11)
+![Searching History](docs/images/search.png?v=0.7.0)
 
 **Plates.** Trusted plates (yours, used for gates) and learned plates (used only to correct
 spelling). **Seen** shows how often each plate came and when it was last seen. **✎ Edit** a
 plate to set its name, make and model, colour and notes; they show on every read of that plate
 and are sent to Home Assistant.
 
-![Plates tab](docs/images/plates.png?v=0.6.11)
+![Plates tab](docs/images/plates.png?v=0.7.0)
 
-**Learning.** Accuracy over time, where notifications go (with a **Send test** button), the inference device, **your cars by their look** (how many
+**Learning.** The **Health** of the add-on (MQTT, Frigate, cars arriving, errors), accuracy over time, where notifications go (with a **Send test** button), the inference device, **your cars by their look** (how many
 pictures of each car the appearance model has learned, and which are recognised), the plate design and sample count of each
 emirate, learned character confusions, and storage (clear saved
 pictures, delete old reads).
 
-![Learning tab](docs/images/learning.png?v=0.6.11)
+![Learning tab](docs/images/learning.png?v=0.7.0)
 
 **Storage and pictures** (in Learning). How many pictures are saved and how much space they
 and the database use. Clear saved pictures (older than 7, 30, 90 days, or all) without losing
 the reads or anything learned, or delete old reads. `picture_days` clears old pictures
 automatically.
 
-![Storage and pictures](docs/images/storage.png?v=0.6.11)
+![Storage and pictures](docs/images/storage.png?v=0.7.0)
 
 **Notifications.** One message per car on WhatsApp with the car's picture (through your WAHA
 add-on), or as text to the Home Assistant app or any notify entity: the plate, camera and
@@ -163,7 +171,7 @@ A read the add-on isn't sure of is sent too, marked *⚠️ Unsure read*, about 
 car arrives (also when it parks and stays). In the **Learning** tab,
 **Last cars and what was sent** shows each car and why it was or wasn't sent.
 
-![Notification](docs/images/notification.png?v=0.6.11)
+![Notification](docs/images/notification.png?v=0.7.0)
 
 **Training.** Train an OCR model on your own cameras: it learns your plates, the small Dubai
 code letter and your camera angle. Its pictures are the reads you confirmed or corrected, full
@@ -257,12 +265,12 @@ runtime** ends it now). Prefer your own PC? `pip install "fast-plate-ocr[train,o
 
 </details>
 
-![Training tab](docs/images/training.png?v=0.6.11)
+![Training tab](docs/images/training.png?v=0.7.0)
 
 **Test image.** Upload a car picture to see what the add-on finds, without Frigate: the plate, the
 car's colour and body type, which of your cars it looks like, and its make and model. Nothing is saved.
 
-![Test image tab](docs/images/test_image.png?v=0.6.11)
+![Test image tab](docs/images/test_image.png?v=0.7.0)
 
 <sub>Screenshots and plate drawings use made-up plate numbers; the car photo is a sample image with its
 plate replaced and the cars around it blurred. The logos are simplified drawings,
@@ -291,7 +299,7 @@ Use the **official Add-on Store** (not HACS: HACS is for integrations, not add-o
 4. Start the add-on and open the **Log**. A healthy start looks like this:
 
    ```
-   UAE Plate Recognition 0.6.11
+   UAE Plate Recognition 0.7.0
    Loaded 2 known plates, 0 learned aliases, 0 emirate samples
    Running models on: openvino-cpu+gpu
    Body type and car appearance: on (CPU, once per car)
@@ -454,6 +462,9 @@ gate-opening automation.
 | The gate opened for a car that isn't yours | Update to 0.6.10 or later: your plate must be on the arriving car (0.6.9) and a trained model's read must be confirmed by the built-in model (0.6.10). Delete that read in Review (don't press Correct or Fix) |
 | Your own car is marked **not confirmed** | The built-in model couldn't read the number in that picture (far, blurry, at night). The gate waits for a picture where both agree; send the log lines in an issue if it keeps happening |
 | `Bad message on frigate/events … 'list' object has no attribute 'upper'` | Frigate 0.17+ sends its plate text in a new format: update to 0.6.11. Before that, those cars weren't read |
+| A guest pass doesn't open the gate | The pass must be **valid now** (My cars → Guest passes), ticked **🚪 Opens the gate**, and the gate's own rules (cameras, hours, *full plate only*) apply. Write the plate as it is read, with the emirate if you know it (`SHJ K 31642`) |
+| Health: **No cars from Frigate** | No car events reached the add-on for `watchdog_quiet_hours`. Check the camera in Frigate, Frigate's MQTT settings, and the add-on's `cameras` and `labels` options. Raise `watchdog_quiet_hours` if your driveway is often quiet that long (e.g. a holiday), or set it to `0` |
+| Too many health messages | Set `watchdog` to `false`: problems are then only shown in the Learning tab and the log |
 | Motorcycles (delivery bikes) are read | Remove `motorcycle` from the add-on's `labels` option. To stop Frigate tracking them too, remove it from the camera's `objects: track:` |
 | Many reads miss the code letter | Train your own model in the **Training** tab. Since 0.5.8 the small code letter of Dubai-style plates is read in a second pass (the plate is straightened and the letter enlarged next to the number). If it is still missed: make the plate bigger in the image (zoom, a dedicated camera or a higher detect resolution in Frigate) and use a faster shutter at night. Press **✓ Correct** or **Fix** on reads in Review: a corrected misread is remembered |
 

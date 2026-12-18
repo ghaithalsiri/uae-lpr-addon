@@ -151,6 +151,7 @@ class Bridge:
         # and they must not be counted as new evidence.
         self._written: dict[str, str] = {}
         self.connected = False
+        self.last_event = 0.0  # when Frigate last sent an event we read (health watchdog)
 
         self.client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="uae_lpr_addon")
         if mqtt_conf.get("username"):
@@ -259,6 +260,7 @@ class Bridge:
         after = payload.get("after") or {}
         if not self._accept(after):
             return
+        self.last_event = time.time()
         event_id, camera, label = after["id"], after["camera"], after["label"]
         # Frigate 0.16+ native LPR text: feed it into the vote.
         if self.s.use_frigate_lpr_text:

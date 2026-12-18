@@ -58,7 +58,10 @@ def format_message(r: dict) -> tuple[str, str]:
         lines.append(f"📝 {r['notes']}")
     if r.get("unsure"):
         lines.append("⚠️ Unsure read: check it in Review")
-    if r.get("known"):
+    if r.get("guest"):
+        until = datetime.fromtimestamp(float(r.get("guest_until") or 0))
+        lines.append(f"🎟 Guest pass, valid until {until:%d/%m %H:%M}")
+    elif r.get("known"):
         lines.append("✅ Your car (trusted)")
     elif r.get("looks_like"):
         lines.append(f"👁 Looks like {r['looks_like']}")
@@ -92,13 +95,15 @@ def chat_id(c: str) -> str:
 
 
 def wanted(r: dict, notify_for: str) -> bool:
+    # A guest is trusted for the gate, but isn't one of your cars: told about as "others".
+    mine = bool(r.get("known")) and not r.get("guest")
     if notify_for == "all":
         return True
     if notify_for == "mine":
-        return bool(r.get("known"))
+        return mine
     if notify_for == "new":
         return bool(r.get("first_visit"))
-    return not r.get("known")  # others
+    return not mine  # others
 
 
 class Notifier:
