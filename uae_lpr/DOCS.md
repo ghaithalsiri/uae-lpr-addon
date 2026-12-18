@@ -426,6 +426,9 @@ The gate opens only when **all** of these hold:
 
 * the read is one of your trusted cars (`known: true`): the plate was really read, never a
   near miss (`A 12346` doesn't open it for `A 12345`);
+* your plate lies on the car Frigate is following (not your car parked beside it), and, while
+  a trained model reads the plates, the built-in model reads its number in the same picture
+  too;
 * that car is ticked in My cars;
 * the camera is one of the gate cameras (if any are ticked), and it is within the hours (if set);
 * with *full plate only*, the code and number were both read (without it, the exact number
@@ -487,6 +490,15 @@ are already deleted after `keep_days`.
   or the same number with a different code, is reported as `seen_before` with
   `match: fuzzy` and **never** as `known`. Use `known` (or the `known_plate` event) for
   gates.
+* **Your plate must be on the arriving car.** A read of your plate outside Frigate's box of
+  the car being followed (your car parked beside it) is not `known`: it is kept for Review
+  with `match: off-car`. A plate seen at the same spot during an earlier visit (last 24 hours,
+  kept across restarts) is skipped for other cars.
+* **A trained model is double-checked.** A model trained on your own cars can answer one of
+  your plates for a picture without a readable plate. While it is in use, a read of one of
+  your plates is read again by the built-in model, and is `known` only if that read contains
+  the number too (one digit off allowed). Otherwise it is kept for Review with
+  `match: unconfirmed`.
 * The UI and API are reachable only through Home Assistant's ingress, which requires a
   logged-in user. Other add-ons on the internal network are refused, changes need a custom
   header (CSRF protection), and no port is opened on the host.

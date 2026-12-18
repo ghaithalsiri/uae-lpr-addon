@@ -8,7 +8,8 @@ cameras and returns the emirate, the category code and the number (`Dubai A 1234
   frame on x86). No cloud and no subscription. A Coral stays free for Frigate.
 * **Understands the UAE plate grammar.** Letter codes, Abu Dhabi and Sharjah numeric codes,
   and 1–5 digit numbers. It also re-reads the white-on-red Abu Dhabi code box that generic
-  models skip, and uses Frigate's own LPR text (0.16+) as extra evidence.
+  models skip, and uses Frigate's own LPR text (0.16+, including 0.18's format) as extra
+  evidence.
 * **Learns your cameras.** It remembers misreads and character confusions, matches against
   plates it has seen before, and learns each emirate's plate appearance.
 * **Knows each emirate's plate design.** Ajman's red writing and Abu Dhabi's red logo set the
@@ -16,8 +17,11 @@ cameras and returns the emirate, the category code and the number (`Dubai A 1234
 * **Safe for gates.** `known: true` is only set for plates you registered, and only when the
   plate was really read. It is never set on a near miss, and never when two of your plates
   share a number and the code wasn't read (`A 12345` / `B 12345` → "My car (A) or Car 2 (B)"),
-  unless the car clearly looks like one of them. The built-in gate opening follows the same
-  rule.
+  unless the car clearly looks like one of them. Your plate must also lie **on the car
+  Frigate is following** (not your car parked beside it), plates parked in the same spot are
+  skipped for other cars, and a trained model's read of your plate must be **confirmed by the
+  built-in model** (a model trained on your cars can make up one of your plates for a picture
+  without one). The built-in gate opening follows the same rules.
 * **Home Assistant entities** (`sensor`, `image`, `event`) through MQTT discovery, and the
   result is written back to Frigate (sub label and recognised plate).
 * **Review UI** in the HA sidebar (Ingress): confirm, fix, reject or delete reads, see every
@@ -41,7 +45,9 @@ cameras and returns the emirate, the category code and the number (`Dubai A 1234
   was seen before; for every car, only cars that aren't yours, only yours, or only new plates.
 * **Your storage, your choice.** See how much space pictures and reads use, clear saved
   pictures or delete old reads from the panel, or clear old pictures automatically.
-* **Train your own UAE OCR model** in the Training tab: label camera photos, train on Google Colab, test and switch in the panel. The model also predicts the emirate.
+* **Train your own UAE OCR model** in the Training tab: label camera photos, train on Google
+  Colab (with your own pictures, public UAE datasets downloaded straight into Colab, or both),
+  test and switch in the panel. The model also predicts the emirate.
 
 ## Supported plates
 
@@ -238,8 +244,10 @@ On your PC: `python tools/train_uae_ocr.py uae_lpr_dataset.zip --chars car-plate
 
 | Problem | Fix |
 |---|---|
-| "Usage limit reached" | Try again the next day |
+| "Usage limit reached", "Cannot connect to GPU backend", or the session shows only RAM and Disk (no GPU) | Colab's free GPU time is used up for now: try again later or the next day. Don't train on the CPU |
 | Each line takes minutes | The GPU isn't on: step 3, then **Run all** |
+| Colab disconnected before the files downloaded | Since the notebook's Drive step, a copy is in **My Drive → uae_lpr_models**. Without it, the model is lost: train again with **Run all** |
+| `Train rows:` about 100,000 with a public dataset (each pass about 4 minutes) | An old copy of the training script: run the **1. Install the trainer** cell again, then **3. Train** |
 | Your model scores lower than the current one | Add more pictures, especially of plates it gets wrong, and train again |
 | An error in a cell | Send a screenshot of it in an issue |
 
@@ -357,6 +365,16 @@ a picture from Frigate. Frigate keeps sending updates while the car moves; with
    Ajman's red word), the learned emirate looks and the trained model.
 6. **Your cars:** the read is matched against your registered plates and against misreads
    you corrected in Review.
+7. **Checks before it counts as your car:**
+   * **Parked cars:** a plate another visit saw at the same spot (last 24 hours, kept across
+     restarts) that isn't on this car is a parked car's, and is skipped.
+   * **On the car:** your plate must lie inside Frigate's box of the car being followed.
+   * **Second opinion:** with a trained model in use, the built-in model reads the same plate
+     picture, and must read your car's number too (one digit off allowed). Other plates
+     aren't read twice.
+
+   A read that fails a check is kept for Review, never announced as your car, and nothing is
+   learned from it.
 
 **3. Several pictures per car.** Until the plate is decided, the add-on takes a new picture
 every `min_frame_interval` (0.7 s) for up to `follow_car_seconds` (10 s), not only on
@@ -407,6 +425,10 @@ waiting for a clearer picture`, then the decision ending in `… 1.5 s after the
 | `ended: no plate found` | Frigate saw a vehicle but no plate could be read |
 | `Gate opened` / `Gate not opened (reason)` | What the gate did for one of your cars: e.g. `this car isn't switched on for the gate`, `outside the gate hours`, `the gate was opened 20 s ago (cooldown)` |
 | `Notification sent` / `Notification skipped (reason)` | What happened to that car's notification: e.g. `your car; notify_for is others`, `same plate … (notify_cooldown)` |
+| **plate not on this car** (Review) / `… was read, but not on the car Frigate is following` | Your plate was read outside the arriving car's box, most likely your car parked beside it: no gate, no name |
+| **not confirmed** (Review) / `… read by the trained model, but the built-in model reads '' in the same picture` | Your trained model read one of your plates, the built-in model didn't read that number: possibly made up. No gate, no name |
+| `… is a parked car's plate (same spot as before), not this car's: skipped` | A plate seen at the same spot during an earlier visit, not on this car |
+| `Not learned as a misread of …: … is another car you know` | You fixed a read whose text is exactly another of your plates: that car was in the picture, it isn't a misread |
 
 See [`uae_lpr/DOCS.md`](uae_lpr/DOCS.md) for all options, entities, camera tips and the
 security model, and [`examples/automations.yaml`](examples/automations.yaml) for a
@@ -429,6 +451,10 @@ gate-opening automation.
 | Send test fails | The Learning tab shows the error: check `waha_url` (the WAHA add-on's hostname, port 3000), `waha_api_key`, `waha_session` and that the WAHA session is connected |
 | Cars are read later than before | Look at `… s after the car was seen` in the log. Since 0.5.6 the add-on keeps taking pictures of a new car until its plate is read (`follow_car_seconds`), instead of waiting for Frigate's next update. If it is still slow: lower `min_frame_interval` (e.g. 0.4), keep the **Live** tab closed when you don't need it, and check Frigate's own CPU use |
 | A far, blurry read decides (gate, message), or your car is decided on later than you'd like | Since 0.6.7 a car's plate is only decided on once one read is at least `clear_read_confidence` sure (default 0.7); the log says `… read but not clearly (49%): waiting for a clearer picture`. Raise it to wait for sharper pictures, lower it (or `0`) to decide sooner. A plate that never gets clearer is still decided on after about 15 seconds |
+| The gate opened for a car that isn't yours | Update to 0.6.10 or later: your plate must be on the arriving car (0.6.9) and a trained model's read must be confirmed by the built-in model (0.6.10). Delete that read in Review (don't press Correct or Fix) |
+| Your own car is marked **not confirmed** | The built-in model couldn't read the number in that picture (far, blurry, at night). The gate waits for a picture where both agree; send the log lines in an issue if it keeps happening |
+| `Bad message on frigate/events … 'list' object has no attribute 'upper'` | Frigate 0.17+ sends its plate text in a new format: update to 0.6.11. Before that, those cars weren't read |
+| Motorcycles (delivery bikes) are read | Remove `motorcycle` from the add-on's `labels` option. To stop Frigate tracking them too, remove it from the camera's `objects: track:` |
 | Many reads miss the code letter | Train your own model in the **Training** tab. Since 0.5.8 the small code letter of Dubai-style plates is read in a second pass (the plate is straightened and the letter enlarged next to the number). If it is still missed: make the plate bigger in the image (zoom, a dedicated camera or a higher detect resolution in Frigate) and use a faster shutter at night. Press **✓ Correct** or **Fix** on reads in Review: a corrected misread is remembered |
 
 ## Layout
