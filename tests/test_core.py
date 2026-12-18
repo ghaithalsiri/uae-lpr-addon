@@ -1363,3 +1363,35 @@ def test_a_far_blurry_read_waits_for_a_clear_one(pipeline):
     rec.queue = [("A12345", 0.49)]
     proc.add_image("fast", "gate", "car", IMG)
     assert len(published) == 3
+
+
+def test_your_plate_off_the_arriving_car_is_not_your_car(pipeline):
+    # Another car arrives on the left; your car (A 12345) is parked on the right and
+    # only its plate is read. It must not count as your car (no gate, no name), even
+    # right after a restart when no parked spot is remembered yet.
+    proc, rec, published = pipeline
+    parked = (900.0, 500.0, 1000.0, 530.0)
+    rec.queue = [("A12345", 0.95, None, 0.0, parked)] * 3
+    for _ in range(3):
+        proc.add_image("x1", "gate", "car", IMG, (100, 100, 500, 400))
+    assert not [r for r in published if r.get("known")]
+    proc.end_event("x1")
+    assert all(not r.get("known") and r.get("name") == "" for r in published)
+    row = proc.storage.list_reads()[0]
+    assert row["match_via"] == "off-car" and not row["known_name"]
+
+
+def test_your_plate_on_the_arriving_car_still_counts(pipeline):
+    proc, rec, published = pipeline
+    rec.queue = [("A12345", 0.95, None, 0.0, (250.0, 330.0, 350.0, 360.0))]
+    proc.add_image("x2", "gate", "car", IMG, (100, 100, 500, 400))
+    assert published[-1]["known"] and published[-1]["name"] == "My car"
+
+
+def test_parked_spots_survive_a_restart(pipeline, tmp_path):
+    proc, rec, published = pipeline
+    spot = (900.0, 500.0, 1000.0, 530.0)
+    rec.queue = [("A12345", 0.9, None, 0.0, spot)]
+    proc.add_image("s1", "gate", "car", IMG, (800, 300, 1200, 600))
+    proc2 = Processor(proc.s, proc.storage, proc.knowledge, proc.classifier, rec)
+    assert [s.digits for s in proc2._spots["gate"]] == ["12345"]

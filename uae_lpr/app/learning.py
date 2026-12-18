@@ -264,6 +264,7 @@ class FrameRead:
     red_mark: float | None = None  # share of the plate covered by red (emirate.red_marks)
     red_shape: str | None = None  # "logo" (Abu Dhabi) or "word" (Ajman)
     plate_box: tuple[float, float, float, float] | None = None  # where, in image pixels
+    on_car: bool | None = None  # the plate lies on the car Frigate follows (None: unknown)
 
 
 @dataclass

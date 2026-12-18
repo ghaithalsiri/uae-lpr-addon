@@ -194,6 +194,7 @@ function visitText(r) {
 }
 // Which of your cars this one looks like (appearance model).
 function looksText(r) {
+  if (r.match_via === "off-car") return `<span class="chip warn" title="Your plate was read, but not on the car Frigate followed: most likely your car parked beside it. Not treated as your car; the gate stayed closed.">plate not on this car</span>`;
   if (r.match_via === "appearance") return `<span class="chip ok" title="Two of your plates share this number; the car's look decided which one">recognised by look</span>`;
   // Only worth showing when it adds something: not "My car · looks like My car".
   if (!r.looks_like || r.looks_like === (r.plate_name || r.known_name)) return "";
@@ -278,7 +279,7 @@ function readCard(r) {
       <span>${esc(r.camera || "upload")}</span>${visitText(r)}${looksText(r)}
       <span title="vote confidence">conf ${pct(r.confidence)}</span>
       <span title="raw OCR text">OCR “${esc(r.raw_text)}”</span>
-      ${r.match_via ? `<span class="chip ok">${esc(r.match_via)} match</span>` : ""}
+      ${r.match_via && r.match_via !== "off-car" ? `<span class="chip ok">${esc(r.match_via)} match</span>` : ""}
       ${statusChip(r.status)}
     </div>
     <div class="actions">

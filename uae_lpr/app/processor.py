@@ -32,6 +32,19 @@ MAX_LEARNED_EDITS = 2
 PARKED_SECONDS = 24 * 3600
 
 
+# The plate read must lie on the car Frigate follows: inside its box, widened by this
+# share of its size (the box can be a moment old while the car moves).
+ON_CAR_MARGIN = 0.15
+
+
+def plate_on_box(plate_box, box, margin: float = ON_CAR_MARGIN) -> bool:
+    x1, y1, x2, y2 = [float(v) for v in plate_box]
+    bx1, by1, bx2, by2 = [float(v) for v in box]
+    bw, bh = bx2 - bx1, by2 - by1
+    x, y = (x1 + x2) / 2, (y1 + y2) / 2
+    return bx1 - margin * bw <= x <= bx2 + margin * bw and by1 - margin * bh <= y <= by2 + margin * bh
+
+
 @dataclass
 class Spot:
     """Where a plate was seen in a camera's picture (fractions of the picture)."""
@@ -62,6 +75,7 @@ class EventState:
     appearance: np.ndarray | None = None
     waited_for_clear: bool = False  # logged once: a far/blurry read held back
     parked_logged: set = field(default_factory=set)  # parked plates already logged
+    off_car_logged: bool = False  # logged once: your plate read off the arriving car
     unsure_sent: bool = False  # an early "unsure read" message went out (car still there)
 
 
@@ -76,6 +90,12 @@ class Processor:
         self.recognizer = recognizer
         self.events: dict[str, EventState] = {}
         self._spots: dict[str, list[Spot]] = {}  # camera -> plates seen, for parked cars
+        self._spots_saved = 0.0
+        try:  # kept across restarts: a restart must not forget where cars are parked
+            for cam, items in (storage.get_setting("parked_spots", {}) or {}).items():
+                self._spots[cam] = [Spot(**i) for i in items]
+        except (TypeError, AttributeError):
+            self._spots = {}
         self._lock = threading.RLock()
         self.publishers: list[Callable[[dict, bytes | None], None]] = []
         # Body type and appearance: one small model run per car (optional).
@@ -190,6 +210,9 @@ class Processor:
                   [f.raw_text for f in frames], (time.perf_counter() - t0) * 1000)
         if car_box is None and roi is not None and not roi_is_plate:
             car_box = roi
+        for f in frames:
+            if not roi_is_plate and car_box is not None and f.plate_box is not None:
+                f.on_car = plate_on_box(f.plate_box, car_box)
         frames = [f for f in frames
                   if not self._parked(st, f, image.shape, None if roi_is_plate else car_box)]
         # Keep a picture of the car even when no plate is found in this frame: it is
@@ -240,8 +263,16 @@ class Processor:
                     and abs(s.x - fx) < tol and abs(s.y - fy) < tol]
             for s in near:
                 s.seen = now
-            if not any(s.event_id == st.event_id for s in near):
+            added = not any(s.event_id == st.event_id for s in near)
+            if added:
                 spots.append(Spot(digits, fx, fy, st.event_id, now))
+            if added or now - self._spots_saved > 600:
+                self._spots_saved = now
+                try:
+                    self.storage.set_setting("parked_spots", {
+                        cam: [vars(s) for s in items] for cam, items in self._spots.items()})
+                except Exception:  # noqa: BLE001
+                    log.debug("could not save parked spots", exc_info=True)
         if not any(s.event_id != st.event_id for s in near) or car_box is None:
             return False
         bx1, by1, bx2, by2 = [float(v) for v in car_box]
@@ -377,6 +408,14 @@ class Processor:
                 if normalize(fr.raw_text) == known.plate.number and \
                         not self.knowledge.number_is_ambiguous(fr.raw_text):
                     trusted, via = True, "number"  # exact number, code not read
+        # SECURITY: your plate read off the car Frigate is following (e.g. your car parked
+        # beside the one arriving) is not that car: no gate, no "arrived" for your car.
+        off_car = False
+        if trusted:
+            support = [fr for fr in frames or [vote.best_frame]
+                       if fr.match and fr.match.known.plate.key == known.plate.key]
+            if support and all(fr.on_car is False for fr in support):
+                trusted, off_car = False, True
         # Code not read and several registered plates have this number: say so
         # instead of guessing (never trusted).
         possible = []
@@ -415,6 +454,7 @@ class Processor:
             "match": via,
             "match_distance": round(vote.match.distance, 2) if vote.match else None,
             "known": trusted,
+            "off_car": off_car,
             # Which of your plates it is (the read may lack the code): for gates.
             "known_key": known.plate.key if trusted and known is not None else None,
             "seen_before": known is not None or bool(possible),
@@ -481,6 +521,17 @@ class Processor:
         crop_frame = self._best_crop_frame(st, vote)
         result = self.resolve(vote, crop_frame.features, st.voter.frames, st.appearance)
         confident = vote.score >= float(self.s.min_confidence) or vote.match is not None
+        if result.get("off_car"):
+            # Your plate, but not on this car: kept for review as an unsure read, never
+            # announced as your car.
+            confident = False
+            # "off-car" (not "exact"): nothing is learned from it at start, its look included.
+            result.update(name="", known_key=None, match="off-car")
+            if not st.off_car_logged:
+                st.off_car_logged = True
+                log.info("%s [%s] %s was read, but not on the car Frigate is following (a "
+                         "parked car's plate?): not treated as your car, no gate", st.camera,
+                         st.event_id, vote.plate.display)
         # Early publish keeps gate automations fast: a known plate on the first
         # frame (also one of your cars told apart by its look), or three frames that agree.
         ready = final or vote.match is not None or vote.frames >= 3 or (

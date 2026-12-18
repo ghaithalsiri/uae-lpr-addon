@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.9
+- **Security: your plate must be on the arriving car.** Another car arrived while one of your
+  cars was parked in view; your parked car's plate was read, and the arriving car was taken
+  for yours: the gate opened. Now a read of your plate that lies outside Frigate's box of the
+  car being followed is not your car: no gate, no "arrived" with your name. It is kept for
+  review as an unsure read, marked **plate not on this car**, and nothing is learned from it.
+  Logged as `... was read, but not on the car Frigate is following (a parked car's plate?)`.
+- **Parked spots are kept across restarts.** Where plates were seen parked was forgotten at
+  every restart (an update included), so the next car could be read as the parked one.
+
 ## 0.6.8
 - **A fix no longer turns one of your cars into another.** When a car arrived and the plate of
   your other car (parked in the picture) was read, fixing the read taught "that plate means
