@@ -1425,3 +1425,24 @@ def test_trained_model_plate_confirmed_by_the_builtin_model(pipeline):
     rec.queue = [("A12345", 0.9)]
     proc.add_image("u3", "gate", "car", IMG, (100, 100, 500, 400))
     assert published[-1]["event_id"] == "u3" and published[-1]["known"]
+
+
+def test_frigate_plate_text_formats():
+    from app.bridge import frigate_plate
+    assert frigate_plate({"recognized_license_plate": "A12345",
+                          "recognized_license_plate_score": 0.91}) == ("A12345", 0.91)
+    assert frigate_plate({"recognized_license_plate": ["A12345", 0.87]}) == ("A12345", 0.87)
+    assert frigate_plate({"recognized_license_plate": ["A12345"]}) == ("A12345", 0.8)
+    assert frigate_plate({"recognized_license_plate": None}) == ("", 0.0)
+    assert frigate_plate({"recognized_license_plate": [None, None]})[0] == ""
+    assert frigate_plate({}) == ("", 0.0)
+
+
+def test_frigate_018_plate_list_still_reads_the_car(pipeline):
+    # Frigate 0.18 sends recognized_license_plate as [text, score]: the car must still be
+    # followed (the error used to stop the whole update), and the text used.
+    proc, rec, published = pipeline
+    b = _bridge(proc, follow_car_seconds=10, use_frigate_lpr_text=True)
+    b._on_event(_event("ev-l", kind="new", recognized_license_plate=["A12345", 0.9]))
+    assert b.jobs.get_nowait() == ("frame", "ev-l")
+    assert "A12345" in proc.events["ev-l"].frigate_texts

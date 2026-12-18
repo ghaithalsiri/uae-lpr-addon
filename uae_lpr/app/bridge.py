@@ -87,6 +87,26 @@ class FrigateClient:
                     "recognizedLicensePlateScore": self._score(score)})
 
 
+def frigate_plate(after: dict) -> tuple[str, float]:
+    """Frigate's own plate read of an event: text and score. Older versions send the text
+    and the score in two fields; newer ones (0.17+) a [text, score] list in one."""
+    value = after.get("recognized_license_plate")
+    score = after.get("recognized_license_plate_score")
+    if isinstance(value, (list, tuple)):
+        texts = [v for v in value if isinstance(v, str)]
+        nums = [v for v in value if isinstance(v, (int, float)) and not isinstance(v, bool)]
+        value = texts[0] if texts else ""
+        if score is None and nums:
+            score = nums[0]
+    if not isinstance(value, str):
+        return "", 0.0
+    try:
+        score = float(score) if score is not None else 0.8
+    except (TypeError, ValueError):
+        score = 0.8
+    return value.strip(), score
+
+
 def widen_box(roi, is_plate: bool):
     """The area to read when Frigate's box is a moment old: the car has moved on."""
     if roi is None:
@@ -242,10 +262,12 @@ class Bridge:
         event_id, camera, label = after["id"], after["camera"], after["label"]
         # Frigate 0.16+ native LPR text: feed it into the vote.
         if self.s.use_frigate_lpr_text:
-            text = after.get("recognized_license_plate")
+            text, score = frigate_plate(after)
             if text and normalize(text) != self._written.get(event_id):
-                score = float(after.get("recognized_license_plate_score") or 0.8)
-                self.p.add_frigate_text(event_id, camera, label, text, score)
+                try:
+                    self.p.add_frigate_text(event_id, camera, label, text, score)
+                except Exception:  # noqa: BLE001 - never let it stop the car being read
+                    log.exception("Frigate's plate text %r could not be used", text)
         if kind == "end":
             self._enqueue(("end", event_id, after.get("end_time")))
             self._written.pop(event_id, None)

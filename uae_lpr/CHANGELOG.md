@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.11
+- **Fix: Frigate 0.17+/0.18 plate text stopped cars being read.** Frigate now sends its own
+  plate read (`recognized_license_plate`) as a `[text, score]` list; the add-on expected plain
+  text, logged `Bad message on frigate/events ... 'list' object has no attribute 'upper'` and
+  dropped the whole update, so the car was not followed. Both formats are read now, and a
+  problem with Frigate's text can no longer stop the car being read.
+
 ## 0.6.10
 - **Security: a trained model's read of your plate must be confirmed by the built-in model.**
   A trained model learns your own cars best, and it can answer one of your plates for a
