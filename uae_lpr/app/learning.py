@@ -265,6 +265,8 @@ class FrameRead:
     red_shape: str | None = None  # "logo" (Abu Dhabi) or "word" (Ajman)
     plate_box: tuple[float, float, float, float] | None = None  # where, in image pixels
     on_car: bool | None = None  # the plate lies on the car Frigate follows (None: unknown)
+    ocr_bgr: object = None  # the picture the OCR read (for a second opinion)
+    confirmed: bool | None = None  # the built-in model read the same number (None: not asked)
 
 
 @dataclass

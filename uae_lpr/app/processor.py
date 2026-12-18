@@ -112,6 +112,7 @@ class Processor:
         fr = self._frame(raw.text, raw.confidence, "ocr", raw.plate_bgr)
         if fr is not None:
             fr.plate_box = raw.box
+            fr.ocr_bgr = raw.ocr_bgr
         if fr and raw.region in EMIRATES:
             fr.region, fr.region_confidence = raw.region, raw.region_confidence
         return fr
@@ -215,6 +216,8 @@ class Processor:
                 f.on_car = plate_on_box(f.plate_box, car_box)
         frames = [f for f in frames
                   if not self._parked(st, f, image.shape, None if roi_is_plate else car_box)]
+        for f in frames:
+            self._confirm(f)
         # Keep a picture of the car even when no plate is found in this frame: it is
         # shown in the UI and HA when only Frigate's LPR text reads the plate.
         car = None
@@ -243,6 +246,24 @@ class Processor:
             # After the plate is published, so the gate and Home Assistant don't wait
             # for the body type and look (the next frames and the final read use them).
             self._analyse_vehicle(st, car)
+
+    def _confirm(self, fr: FrameRead) -> None:
+        """A read of one of your plates by a trained model: does the built-in model read
+        its number in the same picture? (Not asked for other plates: it costs a read.)"""
+        m = fr.match
+        if m is None or m.known.source not in TRUSTED_SOURCES or fr.ocr_bgr is None \
+                or self.recognizer is None or not hasattr(self.recognizer, "second_opinion"):
+            return
+        text = self.recognizer.second_opinion(fr.ocr_bgr)
+        if text is None:
+            return
+        digits = "".join(c for c in normalize(text) if c.isdigit())
+        number = m.known.plate.number
+        fr.confirmed = bool(digits) and (number in digits or (
+            len(digits) == len(number) and sum(a != b for a, b in zip(digits, number)) <= 1))
+        if not fr.confirmed:
+            log.info("%s read by the trained model, but the built-in model reads %r in the same "
+                     "picture: not confirmed", m.known.plate.display, text)
 
     def _parked(self, st: EventState, fr: FrameRead, shape, car_box) -> bool:
         """The plate of a car parked in the picture, not this car's: another car's
@@ -410,12 +431,17 @@ class Processor:
                     trusted, via = True, "number"  # exact number, code not read
         # SECURITY: your plate read off the car Frigate is following (e.g. your car parked
         # beside the one arriving) is not that car: no gate, no "arrived" for your car.
-        off_car = False
+        doubt = None
         if trusted:
             support = [fr for fr in frames or [vote.best_frame]
                        if fr.match and fr.match.known.plate.key == known.plate.key]
             if support and all(fr.on_car is False for fr in support):
-                trusted, off_car = False, True
+                trusted, doubt = False, "off-car"
+            # SECURITY: a trained model can answer one of your plates for a picture without
+            # a readable plate (it learned your cars best): the built-in model must agree.
+            elif any(fr.confirmed is False for fr in support) and not any(
+                    fr.confirmed or fr.source == "frigate" for fr in support):
+                trusted, doubt = False, "unconfirmed"
         # Code not read and several registered plates have this number: say so
         # instead of guessing (never trusted).
         possible = []
@@ -454,7 +480,7 @@ class Processor:
             "match": via,
             "match_distance": round(vote.match.distance, 2) if vote.match else None,
             "known": trusted,
-            "off_car": off_car,
+            "doubt": doubt,
             # Which of your plates it is (the read may lack the code): for gates.
             "known_key": known.plate.key if trusted and known is not None else None,
             "seen_before": known is not None or bool(possible),
@@ -521,17 +547,19 @@ class Processor:
         crop_frame = self._best_crop_frame(st, vote)
         result = self.resolve(vote, crop_frame.features, st.voter.frames, st.appearance)
         confident = vote.score >= float(self.s.min_confidence) or vote.match is not None
-        if result.get("off_car"):
-            # Your plate, but not on this car: kept for review as an unsure read, never
-            # announced as your car.
+        if result.get("doubt"):
+            # Your plate, but not on this car or not confirmed: kept for review as an
+            # unsure read, never announced as your car. The match ("off-car" or
+            # "unconfirmed", not "exact") keeps anything from being learned from it.
             confident = False
-            # "off-car" (not "exact"): nothing is learned from it at start, its look included.
-            result.update(name="", known_key=None, match="off-car")
+            result.update(name="", known_key=None, match=result["doubt"])
             if not st.off_car_logged:
                 st.off_car_logged = True
-                log.info("%s [%s] %s was read, but not on the car Frigate is following (a "
-                         "parked car's plate?): not treated as your car, no gate", st.camera,
-                         st.event_id, vote.plate.display)
+                why = ("not on the car Frigate is following (a parked car's plate?)"
+                       if result["doubt"] == "off-car" else
+                       "the built-in model doesn't read it in the same picture")
+                log.info("%s [%s] %s was read, but %s: not treated as your car, no gate",
+                         st.camera, st.event_id, vote.plate.display, why)
         # Early publish keeps gate automations fast: a known plate on the first
         # frame (also one of your cars told apart by its look), or three frames that agree.
         ready = final or vote.match is not None or vote.frames >= 3 or (

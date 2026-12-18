@@ -148,6 +148,10 @@ class StubRecognizer:
     def __init__(self):
         self.queue = []
         self.crop = None
+        self.second = None  # the built-in model's read (None: no trained model in use)
+
+    def second_opinion(self, crop):
+        return self.second
 
     def recognize(self, image, roi=None, roi_is_plate=False):
         item = self.queue.pop(0)
@@ -1395,3 +1399,29 @@ def test_parked_spots_survive_a_restart(pipeline, tmp_path):
     proc.add_image("s1", "gate", "car", IMG, (800, 300, 1200, 600))
     proc2 = Processor(proc.s, proc.storage, proc.knowledge, proc.classifier, rec)
     assert [s.digits for s in proc2._spots["gate"]] == ["12345"]
+
+
+def test_trained_model_plate_needs_the_builtin_model_to_agree(pipeline):
+    # A trained model answered your plate for a picture of a grille; the built-in model
+    # reads nothing there: not your car, no gate, no name.
+    proc, rec, published = pipeline
+    rec.second = ""
+    rec.queue = [("A12345", 0.74)] * 3
+    for _ in range(3):
+        proc.add_image("u1", "gate", "car", IMG, (100, 100, 500, 400))
+    assert not [r for r in published if r.get("known")]
+    proc.end_event("u1")
+    assert all(not r.get("known") and r.get("name") == "" for r in published)
+    assert proc.storage.list_reads()[0]["match_via"] == "unconfirmed"
+
+
+def test_trained_model_plate_confirmed_by_the_builtin_model(pipeline):
+    proc, rec, published = pipeline
+    rec.second = "12345"  # the built-in model reads the number (it often misses the code)
+    rec.queue = [("A12345", 0.9)]
+    proc.add_image("u2", "gate", "car", IMG, (100, 100, 500, 400))
+    assert published[-1]["known"] and published[-1]["name"] == "My car"
+    rec.second = "12845"  # one digit off: still the same plate
+    rec.queue = [("A12345", 0.9)]
+    proc.add_image("u3", "gate", "car", IMG, (100, 100, 500, 400))
+    assert published[-1]["event_id"] == "u3" and published[-1]["known"]

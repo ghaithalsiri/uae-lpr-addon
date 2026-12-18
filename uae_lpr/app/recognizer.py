@@ -168,6 +168,7 @@ class Recognizer:
             raise RuntimeError("Could not initialise the plate models on any device")
         log.info("Running models on: %s", self.device)
         self._last_number = ""
+        self._check_ocr = None  # the built-in model, as a second opinion on a trained one
         self._lock = threading.Lock()  # ONNX sessions are fine, but keep CPU use bounded
 
     # ------------------------------------------------- switching OCR models
@@ -211,6 +212,28 @@ class Recognizer:
                 return reads
             finally:
                 self.alpr.ocr = current
+
+    def second_opinion(self, crop: np.ndarray) -> str | None:
+        """The built-in model's read of a plate picture while a trained model reads the
+        plates ("" when it reads nothing), or None when there is no second model to ask.
+        A model trained on your own cars can answer one of your plates for a picture with
+        no readable plate in it; two models trained apart don't invent the same plate."""
+        if not str(self.model_name).startswith("custom:") or crop is None or crop.size == 0:
+            return None
+        if self._check_ocr is None:
+            try:
+                self._check_ocr = self.load_ocr(self.builtin_model)
+            except Exception as exc:  # noqa: BLE001
+                log.warning("Built-in OCR unavailable as a second opinion: %s", exc)
+                self._check_ocr = False
+        if not self._check_ocr:
+            return None
+        if crop.shape[1] < 160:
+            scale = 160 / crop.shape[1]
+            crop = cv2.resize(crop, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
+        with self._lock:
+            res = self._check_ocr.predict(crop)
+        return (res.text or "") if res is not None else ""
 
     def read_text(self, crop: np.ndarray) -> tuple[str, float] | None:
         """The OCR's plain read of a picture (no code or number fixes): text and the

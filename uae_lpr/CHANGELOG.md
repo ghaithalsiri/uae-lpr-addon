@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.6.10
+- **Security: a trained model's read of your plate must be confirmed by the built-in model.**
+  A trained model learns your own cars best, and it can answer one of your plates for a
+  picture with no readable plate in it: a car's grille was read as one of your plates, 99%
+  sure, and the gate opened for another car. Now, while a trained model reads the plates, a
+  read of one of your plates also goes to the built-in model (the same plate picture, one
+  extra read): it counts as your car (gate, name) only if the built-in model reads its number
+  too (one digit off allowed; it often misses the code letter, which is fine). Otherwise it is
+  kept for review as an unsure read, marked **not confirmed**, and nothing is learned from it.
+  Logged as `... read by the trained model, but the built-in model reads '' in the same
+  picture: not confirmed`. Other plates are not read twice.
+
 ## 0.6.9
 - **Security: your plate must be on the arriving car.** Another car arrived while one of your
   cars was parked in view; your parked car's plate was read, and the arriving car was taken
