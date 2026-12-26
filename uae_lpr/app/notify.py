@@ -90,7 +90,10 @@ def chat_id(c: str) -> str:
     c = str(c).strip()
     if "@" in c:
         return c
-    digits = "".join(ch for ch in c if ch.isdigit()).lstrip("0")
+    digits = "".join(ch for ch in c if ch.isdigit())
+    if len(digits) == 10 and digits.startswith("05"):
+        digits = "971" + digits[1:]  # a UAE mobile written locally: 050 123 4567
+    digits = digits.lstrip("0")  # 00971… → 971…
     return f"{digits}@c.us" if digits else ""
 
 
@@ -280,10 +283,21 @@ class Notifier:
         except urllib.error.HTTPError as e:
             return e.code, e.read().decode(errors="replace")
 
-    def _send_waha(self, title: str, message: str, image: bytes | None) -> bool:
-        text = f"*{title}*\n\n{message}"  # WhatsApp bold
+    def share(self, text: str, image: bytes | None, to: str = "") -> bool:
+        """Send a read you share from the panel through WAHA: to a number or chat id, or
+        (empty) to waha_chat_ids. The text is sent as written, the picture with it."""
+        chats = [chat_id(to)] if str(to).strip() else list(self.chats)
+        chats = [c for c in chats if c]
+        if not (self.waha_url and chats):
+            self.last_error = "Set waha_url (and waha_chat_ids, or type a number) to send through WhatsApp"
+            return False
+        return self._send_waha("", text, image, chats=chats, what="shared read")
+
+    def _send_waha(self, title: str, message: str, image: bytes | None,
+                   chats: list[str] | None = None, what: str = "notification") -> bool:
+        text = f"*{title}*\n\n{message}" if title else message  # WhatsApp bold
         errors = []
-        for i, chat in enumerate(self.chats):
+        for i, chat in enumerate(self.chats if chats is None else chats):
             if i:
                 time.sleep(1)  # WhatsApp dislikes bursts
             if image:
@@ -303,11 +317,12 @@ class Notifier:
                               f"{answer[:200]}")
         if errors:
             self.last_error = "; ".join(errors)
-            log.warning("WhatsApp (WAHA) notification failed: %s", self.last_error)
+            log.warning("WhatsApp (WAHA) %s failed: %s", what, self.last_error)
             return False
         self.sent += 1
         self.last_error = ""
-        log.info("WhatsApp (WAHA) notification sent%s: %s", " with picture" if image else "", title)
+        log.info("WhatsApp (WAHA) %s sent%s: %s", what, " with picture" if image else "",
+                 title or message.split("\n", 1)[0])
         return True
 
     def _send_ha(self, title: str, message: str) -> bool:

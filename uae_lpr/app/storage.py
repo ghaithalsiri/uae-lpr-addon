@@ -74,6 +74,16 @@ CREATE TABLE IF NOT EXISTS confusions (
 """
 
 
+# A read with the registered plate's details (model, colour, notes) when it is one of yours.
+READ_SELECT = (
+    "SELECT r.id,r.ts,r.camera,r.event_id,r.raw_text,r.ocr_confidence,r.emirate,r.code,"
+    "r.number,r.confidence,r.frames,r.match_via,r.known_name,r.status,r.has_crop,"
+    "r.has_vehicle,r.vehicle_colour,r.body_type,r.departed,r.looks_like,r.looks_score,"
+    "k.make_model,k.colour AS plate_colour,k.notes,k.name AS plate_name,k.body_type AS plate_body "
+    "FROM reads r LEFT JOIN known_plates k "
+    "ON k.code=r.code AND k.number=r.number AND k.emirate=r.emirate")
+
+
 class Storage:
     def __init__(self, data_dir: str | Path) -> None:
         self.data_dir = Path(data_dir)
@@ -144,6 +154,11 @@ class Storage:
         sets = ",".join(f"{k}=?" for k in f)
         self._exec(f"UPDATE reads SET {sets} WHERE id=?", (*f.values(), read_id))
 
+    def read_details(self, read_id: int) -> dict | None:
+        """One read as list_reads gives it (with your details for the plate)."""
+        rows = self._query(READ_SELECT + " WHERE r.id=?", (read_id,))
+        return rows[0] if rows else None
+
     def get_read(self, read_id: int) -> dict | None:
         rows = self._query("SELECT * FROM reads WHERE id=?", (read_id,))
         return rows[0] if rows else None
@@ -184,11 +199,7 @@ class Storage:
             s = f"%{search.upper().replace(' ', '')}%"
             t = f"%{search.strip()}%"
             args += [s, s, t, t, t, t, t, t, t, t]
-        sql = ("SELECT r.id,r.ts,r.camera,r.event_id,r.raw_text,r.ocr_confidence,r.emirate,r.code,"
-               "r.number,r.confidence,r.frames,r.match_via,r.known_name,r.status,r.has_crop,"
-               "r.has_vehicle,r.vehicle_colour,r.body_type,r.departed,r.looks_like,r.looks_score,k.make_model,k.colour AS plate_colour,k.notes,k.name AS plate_name,k.body_type AS plate_body "
-               "FROM reads r LEFT JOIN known_plates k "
-               "ON k.code=r.code AND k.number=r.number AND k.emirate=r.emirate")
+        sql = READ_SELECT
         if where:
             sql += " WHERE " + " AND ".join(where)
         sql += " ORDER BY r.ts DESC LIMIT ? OFFSET ?"

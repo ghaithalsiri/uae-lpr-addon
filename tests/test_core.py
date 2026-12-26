@@ -1641,3 +1641,46 @@ def test_watchdog_without_notifications_only_logs():
     dog.tick()
     st = dog.status()
     assert not st["ok"] and not st["checks"]["mqtt"]["ok"]
+
+
+# ------------------------------------------------------------------ sharing a read
+def test_share_text_has_car_details():
+    from app.share import share_text
+    r = {"code": "A", "number": "12345", "emirate": "DXB", "plate_name": "My car", "make_model": "Toyota Camry",
+         "plate_colour": "white", "body_type": "car", "notes": "Gate remote", "camera": "driveway",
+         "ts": 1_800_000_000, "departed": 1_800_000_600, "confidence": 0.91, "status": "auto"}
+    t = share_text(r, {"visits": 5, "first": 1_790_000_000})
+    assert t.startswith("*🚗 Dubai A 12345* · My car")
+    assert "Toyota Camry · white · car" in t and "📝 Gate remote" in t
+    assert "Driveway" in t and "left" in t and "Seen 5 times" in t and "91% sure" in t
+    t2 = share_text({**r, "status": "confirmed", "plate_name": None, "make_model": None, "notes": None},
+                    {"visits": 1, "first": 1_800_000_000})
+    assert "My car" not in t2 and "Seen once" in t2 and "checked" in t2 and "sure" not in t2
+
+
+def test_share_image_enlarges_plate():
+    from app.share import SHARE_WIDTH, share_image
+    plate = np.full((30, 100, 3), 200, np.uint8)
+    ok, buf = cv2.imencode(".jpg", plate)
+    out = cv2.imdecode(np.frombuffer(share_image(buf.tobytes(), None, "Dubai A 12345"), np.uint8), cv2.IMREAD_COLOR)
+    assert out.shape[1] > SHARE_WIDTH and out.shape[0] > 216  # enlarged, with the plate written under it
+    car = np.full((60, 80, 3), 90, np.uint8)
+    ok, cbuf = cv2.imencode(".jpg", car)
+    only_car = cv2.imdecode(np.frombuffer(share_image(None, cbuf.tobytes()), np.uint8), cv2.IMREAD_COLOR)
+    assert only_car.shape[:2] == (60, 80)
+    assert share_image(None, None) is None
+
+
+def test_share_through_waha_to_a_number():
+    from app.notify import Notifier
+    n = Notifier("", waha_url="http://waha:3000", waha_chat_ids=["971501234567@c.us"])
+    calls = []
+    n._waha_request = lambda path, body: (calls.append((path, body)), (201, "{}"))[1]
+    assert n.share("hello", b"\xff\xd8jpeg", "+971 55 765 4321")
+    path, body = calls[-1]
+    assert path == "/api/sendImage" and body["chatId"] == "971557654321@c.us" and body["caption"] == "hello"
+    assert n.share("hi", None) and calls[-1][1]["chatId"] == "971501234567@c.us" and calls[-1][0] == "/api/sendText"
+    from app.notify import chat_id
+    assert chat_id("050 123 4567") == chat_id("00971501234567") == "971501234567@c.us"
+    off = Notifier("")
+    assert not off.share("x", None, "0501234567") and "waha_url" in off.last_error

@@ -82,6 +82,51 @@ def build_app(processor: Processor, run_in_thread) -> web.Application:
             raise web.HTTPNotFound()
         return web.FileResponse(path, headers={"Cache-Control": "max-age=86400"})
 
+    def _share(read_id: int) -> tuple[str, bytes | None, dict]:
+        from .share import share_image, share_text
+        r = p.storage.read_details(read_id)
+        if r is None:
+            raise web.HTTPNotFound(text="No such read")
+        plate = Plate(r["code"] or "", r["number"] or "", r["emirate"] or UNKNOWN)
+        visits = p.storage.visits(plate) if plate.number else None
+        pic = lambda kind: (lambda f: f.read_bytes() if f.exists() else None)(  # noqa: E731
+            p.storage.crop_path(read_id, kind))
+        return share_text(r, visits), share_image(pic("plate"), pic("vehicle"), plate.display), r
+
+    @routes.get(r"/api/reads/{id:\d+}/share")
+    async def share_info(req):
+        text, image, r = await run_in_thread(_share, int(req.match_info["id"]))
+        n = p.notifier
+        chats = [c.split("@")[0] for c in (n.chats if n else [])]
+        return web.json_response({
+            "text": text, "image": image is not None,
+            "filename": f"plate_{(r['code'] or '')}{r['number'] or r['id']}.jpg",
+            "waha": bool(n and n.waha_url),
+            # Only the last digits: the panel shows who "my chats" are without the numbers.
+            "chats": [("…" + c[-4:]) if c.isdigit() else "group" for c in chats]})
+
+    @routes.get(r"/api/reads/{id:\d+}/share.jpg")
+    async def share_jpg(req):
+        _, image, _ = await run_in_thread(_share, int(req.match_info["id"]))
+        if image is None:
+            raise web.HTTPNotFound(text="This read has no picture")
+        return web.Response(body=image, content_type="image/jpeg",
+                            headers={"Cache-Control": "no-store"})
+
+    @routes.post(r"/api/reads/{id:\d+}/share")
+    async def share_send(req):
+        b = await _body(req)
+        n = p.notifier
+        if n is None or not n.waha_url:
+            raise web.HTTPBadRequest(text="Set waha_url in the add-on options to send through WhatsApp")
+        text, image, _ = await run_in_thread(_share, int(req.match_info["id"]))
+        custom = str(b.get("text") or "")[:3000].strip()  # the text as you edited it
+        to = str(b.get("to") or "").strip()[:60]
+        ok = await run_in_thread(n.share, custom or text, image, to)
+        if not ok:
+            raise web.HTTPBadGateway(text=n.last_error or "Not sent")
+        return web.json_response({"ok": True})
+
     async def _body(req) -> dict:
         try:
             return await req.json()

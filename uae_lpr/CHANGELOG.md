@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.1
+- **Share a read on WhatsApp.** A **📤 Share** button on each read (Review and History)
+  prepares a message with the car's details (plate, name, make and model, colour, body
+  type, notes, camera and time, visits, how sure the read is) and its plate picture,
+  enlarged with the plate written under it. Edit the text, then send it from your phone's
+  share sheet (picture and text), straight through WAHA to your chats or to any number you
+  type, or copy the text, download the picture, or open WhatsApp with the text only.
+
 ## 0.7.0
 - **Guest passes.** In **My cars → Guest passes**, let a visitor's plate in for a while:
   type the plate and a name, pick until when (*Tonight 11 PM*, *24 hours*, *3 days*, *1 week*

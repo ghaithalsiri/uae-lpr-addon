@@ -389,6 +389,25 @@ seen before shows how often and when it was last here.
   sent through `notify_entity` are text only; use WAHA for the picture. For other conditions
   (only at night, only when away), use an automation on the `event` entity instead (see [Home Assistant entities](#home-assistant-entities)).
 
+### Sharing a read
+
+**📤 Share** on a read (Review and History) opens the message to send: the plate, name, make
+and model, colour, body type, your notes, the camera and time it came (and left), how often
+it was seen and how sure the read is. You can edit the text before sending. The picture is
+the plate, enlarged and with the plate written under it (the car's picture if there is no
+plate picture). Ways to send it:
+
+* **📱 Share… (WhatsApp)**: your phone's share sheet, with the picture and the text (the text
+  is also copied, for apps that drop it with a picture: paste it). Shown only where the
+  browser can share files: a phone browser on an `https` address. The Home Assistant app on
+  Android can't, so use WAHA there.
+* **Send to My chats** / **Send with picture** to a number you type: straight through WAHA
+  (needs `waha_url`; *My chats* are your `waha_chat_ids`). A number can be written as
+  `+971 50 123 4567`, `050 123 4567` (a UAE mobile), another country's number with its
+  country code, or a chat id (`…@c.us`, `…@g.us` for a group).
+* **Copy text**, **⬇ Picture** (download) and **WhatsApp, text only** (opens WhatsApp with
+  the text) work everywhere.
+
 ## Live view
 
 The **Live** tab shows each camera set in `cameras` live from Frigate (5 frames a second,
