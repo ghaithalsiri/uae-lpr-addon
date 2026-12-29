@@ -34,13 +34,13 @@
   .mycar .kedit > input, .mycar .kedit > select { width: 100%; box-sizing: border-box; }
   details.addcar { padding: 10px 14px; gap: 0; }
   details.addcar summary { cursor: pointer; }
-  .gateform { display: grid; grid-template-columns: 130px 1fr; gap: 12px 14px; margin-top: 12px; border-top: 1px solid var(--line); padding-top: 12px; }
+  .gateform { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 12px 14px; margin-top: 12px; border-top: 1px solid var(--line); padding-top: 12px; }
   .gateform h4 { grid-column: 1 / -1; margin: 0; }
   .gateform > label { font-weight: 600; padding-top: 6px; }
   .gateform .chk { margin-right: 14px; white-space: nowrap; }
   .gateform select#gentity option { padding: 3px 4px; }
-  .tp select { padding: 4px 6px; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 14px; }
+  .tp { display: inline-block; white-space: nowrap; } .tp select { padding: 4px 6px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(330px, 100%), 1fr)); gap: 14px; }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
   .imgs { display: flex; gap: 8px; align-items: center; min-height: 60px; overflow: hidden; }
   .imgs img { border-radius: 6px; max-height: 90px; min-width: 0; flex: 0 1 auto; object-fit: contain; background: var(--chip); }
@@ -87,7 +87,12 @@
   @media (prefers-color-scheme: dark) { .plate { border-color: #000; } }
   .meta { color: var(--muted); font-size: 12px; display: flex; gap: 10px; flex-wrap: wrap; }
   .chip { background: var(--chip); padding: 2px 8px; border-radius: 99px; font-size: 12px; }
-  table.guests { width: 100%; border-collapse: collapse; } table.guests td { padding: 6px 8px; vertical-align: middle; border-top: 1px solid var(--line, #2a2f3a); }
+  .gform #gplate, .gform #gname { flex: 1 1 170px; min-width: 0; }
+  .gform label.dt { display: flex; align-items: center; gap: 6px; flex: 1 1 240px; min-width: 0; }
+  .gform label.dt input { flex: 1; min-width: 0; }
+  .glist { display: flex; flex-direction: column; }
+  .gitem { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 0; border-top: 1px solid var(--line); }
+  .gitem .ginfo { flex: 1 1 180px; min-width: 0; } .gitem .gtop { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
   .chip.ok { color: var(--accent); } .chip.bad { color: var(--danger); } .chip.warn { color: var(--warn); }
   .actions { display: flex; gap: 6px; flex-wrap: wrap; }
   .edit { display: none; gap: 6px; flex-wrap: wrap; align-items: center; }
@@ -105,7 +110,7 @@
   table { width: 100%; border-collapse: collapse; background: var(--card); border-radius: 12px; overflow: hidden; }
   th, td { padding: 9px 12px; border-bottom: 1px solid var(--line); text-align: left; }
   th { color: var(--muted); font-weight: 500; font-size: 12px; }
-  .stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; margin-bottom: 18px; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(170px, 40%), 1fr)); gap: 12px; margin-bottom: 18px; }
   .stat { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
   .stat b { font-size: 24px; display: block; }
   .stat span { color: var(--muted); font-size: 12px; }
@@ -141,6 +146,56 @@
   table.score td:nth-child(n+2) { text-align: center; }
   #toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #222; color: #fff; padding: 9px 16px; border-radius: 8px; opacity: 0; transition: opacity .2s; pointer-events: none; }
   #toast.show { opacity: 1; }
+  @media (prefers-color-scheme: dark) { a { color: #8ab4f8; } a.btn { color: var(--text); } .chip.ok { color: #5fd47e; } .chip.bad { color: #ff8a80; } }
+  #healthbox table { margin-bottom: 12px; }
+  /* ---------- phones ---------- */
+  @media (max-width: 640px) {
+    header { padding: 10px 12px; gap: 6px; }
+    nav button { padding: 7px 9px; }
+    main { padding: 12px; }
+    input, select, textarea { font-size: 16px; }  /* below 16px, iPhones zoom in on focus */
+    input:not([type=checkbox]):not([type=radio]) { max-width: 100%; }
+    .toolbar > input, .toolbar > select { flex: 1 1 140px; min-width: 0; }
+    .hint { max-width: none; }
+    .card { padding: 12px; }
+    .stats { gap: 8px; } .stat { padding: 10px 12px; } .stat b { font-size: 20px; }
+    th, td { padding: 8px; }
+    td .plate { zoom: .75; }
+    .gitem .gplate .plate { zoom: .85; }
+    /* Visits: each visit a small card */
+    table.visits { min-width: 0; table-layout: auto; }
+    table.visits thead { display: none; }
+    table.visits, table.visits tbody { display: block; }
+    table.visits tr { display: grid; grid-template-columns: auto auto auto 1fr; gap: 2px 8px; align-items: center;
+      grid-template-areas: "plate name name name" "plate in out stay" "car car car cam"; padding: 10px; border-bottom: 1px solid var(--line); }
+    table.visits td { border: 0; padding: 0; width: auto !important; }
+    table.visits td:nth-child(1) { grid-area: in; } table.visits td:nth-child(2) { grid-area: out; }
+    table.visits td:nth-child(2)::before { content: "→ "; color: var(--muted); }
+    table.visits td:nth-child(3) { grid-area: stay; color: var(--muted); }
+    table.visits td:nth-child(4) { grid-area: plate; } table.visits td:nth-child(5) { grid-area: name; font-weight: 600; }
+    table.visits td:nth-child(6) { grid-area: car; } table.visits td:nth-child(7) { grid-area: cam; text-align: right; }
+    table.visits td:nth-child(6):empty, table.visits td:nth-child(7):empty { display: none; }
+    /* Plates: each plate a small card */
+    table.ktable thead { display: none; }
+    table.ktable, table.ktable tbody { display: block; }
+    table.ktable tr:not(.editing) { display: grid; grid-template-columns: auto 1fr auto; gap: 4px 10px; align-items: center;
+      grid-template-areas: "plate name type" "plate car car" "notes notes notes" "seen act act"; padding: 10px; border-bottom: 1px solid var(--line); }
+    table.ktable tr.editing { display: flex; flex-direction: column; gap: 8px; padding: 10px; border-bottom: 1px solid var(--line); }
+    table.ktable td { border: 0; padding: 0; }
+    table.ktable td:nth-child(1) { grid-area: plate; } table.ktable td:nth-child(2) { grid-area: name; font-weight: 600; }
+    table.ktable td:nth-child(3) { grid-area: car; } table.ktable td:nth-child(4) { grid-area: notes; }
+    table.ktable td:nth-child(5) { grid-area: seen; } table.ktable td:nth-child(6) { grid-area: type; }
+    table.ktable td:nth-child(7) { grid-area: act; text-align: right; }
+    table.ktable td:empty { display: none; }
+    table.ktable td.empty { grid-column: 1 / -1; }
+    .kedit input, .kedit .kno, .kedit select { width: 100%; }
+    .gateform { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+    .gateform > label { padding-top: 10px; }
+    .gateform .chk { white-space: normal; display: inline-block; margin: 3px 14px 3px 0; }
+    /* Emirate designs: both plate shapes fit */
+    table.emtable th, table.emtable td { padding: 6px 4px; }
+    table.emtable td .plate { zoom: .55; }
+  }
 </style>
 </head>
 <body>
@@ -461,7 +516,7 @@ async function renderKnown() {
       <input id="kname" placeholder="Name, e.g. My car">
       <button class="btn primary" id="kadd">Add trusted plate</button>
     </div>
-    <div style="overflow-x:auto"><table><thead><tr><th>Plate</th><th>Name</th><th>Car</th><th>Notes</th><th>Seen</th><th>Type</th><th></th></tr></thead><tbody>
+    <div style="overflow-x:auto"><table class="ktable"><thead><tr><th>Plate</th><th>Name</th><th>Car</th><th>Notes</th><th>Seen</th><th>Type</th><th></th></tr></thead><tbody>
     ${rows.map((r, i) => `<tr data-i="${i}"><td>${plateHtml(r.emirate, r.code, r.number)}</td>
       <td>${esc(r.name)}</td>
       <td>${r.colour ? `<span class="swatch" style="background:${swatch(r.colour)}"></span> ` : ""}${esc([r.make_model, r.colour, r.body_type].filter(Boolean).join(" · "))}</td>
@@ -484,6 +539,7 @@ async function renderKnown() {
   });
   v.querySelectorAll("button[data-edit]").forEach(b => b.onclick = () => {
     const r = rows[+b.dataset.edit], tr = b.closest("tr");
+    tr.classList.add("editing");
     tr.innerHTML = `<td>${plateHtml(r.emirate, r.code, r.number)}</td><td colspan=6><div class="kedit">
       <input class="kn" placeholder="Name" value="${esc(r.name || "")}">
       <input class="km" placeholder="Make and model, e.g. Toyota Land Cruiser" value="${esc(r.make_model || "")}">
@@ -634,13 +690,13 @@ function guestBox(guests, gate) {
     <p class="hint">A visitor's plate, trusted for a while: while the pass is valid it is announced with the
     guest's name and${gate.enabled ? " can open the gate" : " would open the gate (set it up above)"}. Before and after,
     it is an ordinary plate. Unlike your cars, guests are notified as "others".</p>
-    <div class="toolbar" style="margin:6px 0">
-      <input id="gplate" placeholder="Plate, e.g. DXB A 12345" style="width:170px">
-      <input id="gname" placeholder="Name, e.g. Driver" style="width:150px">
-      <label class="hint">From <input id="gstart" type="datetime-local" value="${localInput(now)}"></label>
-      <label class="hint">Until <input id="guntil" type="datetime-local"></label>
+    <div class="toolbar gform" style="margin:6px 0">
+      <input id="gplate" placeholder="Plate, e.g. DXB A 12345" autocapitalize="characters">
+      <input id="gname" placeholder="Name, e.g. Driver">
+      <label class="hint dt"><span>From</span><input id="gstart" type="datetime-local" value="${localInput(now)}"></label>
+      <label class="hint dt"><span>Until</span><input id="guntil" type="datetime-local"></label>
     </div>
-    <div class="toolbar" style="margin:6px 0">
+    <div class="toolbar gquick" style="margin:6px 0">
       <span class="hint">Until:</span>
       <button class="btn" data-until="tonight">Tonight 11 PM</button>
       <button class="btn" data-until="24h">24 hours</button>
@@ -649,13 +705,15 @@ function guestBox(guests, gate) {
       <label class="row"><input type="checkbox" id="ggate" checked> 🚪 Opens the gate</label>
       <button class="btn primary" id="gadd">Add pass</button>
     </div>
-    ${guests.length ? `<table class="guests"><tbody>${guests.map(g => `<tr>
-      <td>${plateHtml(g.emirate, g.code, g.number)}</td>
-      <td><b>${esc(g.name || "Guest")}</b>${g.notes ? `<div class="hint">${esc(g.notes)}</div>` : ""}</td>
-      <td>${chip[g.status] || ""}</td>
-      <td class="hint">${shortWhen(g.start)} → ${shortWhen(g.until)}</td>
-      <td>${g.opens_gate ? "🚪" : ""}</td>
-      <td><button class="btn danger" data-guest="${g.id}">Remove</button></td></tr>`).join("")}</tbody></table>`
+    ${guests.length ? `<div class="glist">${guests.map(g => `<div class="gitem">
+      <div class="gplate">${plateHtml(g.emirate, g.code, g.number)}</div>
+      <div class="ginfo">
+        <div class="gtop"><b>${esc(g.name || "Guest")}</b> ${chip[g.status] || ""}
+          ${g.opens_gate ? `<span class="chip" title="Opens the gate while valid">🚪 gate</span>` : ""}</div>
+        <div class="hint">${shortWhen(g.start)} → ${shortWhen(g.until)}</div>
+        ${g.notes ? `<div class="hint">${esc(g.notes)}</div>` : ""}
+      </div>
+      <button class="btn danger" data-guest="${g.id}">Remove</button></div>`).join("")}</div>`
       : `<div class="hint">No guest passes.</div>`}
   </details>`;
 }
@@ -717,8 +775,8 @@ async function gateSettings(gate) {
                  script: "Scripts", input_boolean: "Input booleans", input_button: "Input buttons" };
   const groups = Object.keys(KIND).filter(d => list.some(e => e.domain === d));
   const [from, to] = (gate.hours || "05:00-23:00").split("-");
-  const camList = [...new Set([...(cams.cameras || []), ...gate.cameras])];
-  const sel = new Set(gate.cameras.map(c => c.toLowerCase()));
+  const camList = [...new Set([...(cams.cameras || []), ...(gate.cameras || [])])];
+  const sel = new Set((gate.cameras || []).map(c => c.toLowerCase()));
   box.innerHTML = `<div class="gateform">
     <h4>Gate settings</h4>
     <label>Gate to open</label>
@@ -871,7 +929,7 @@ async function renderLearning() {
     <p class="hint">The OCR reads only the code and number, so the emirate comes from the plate's look.
     Ajman's red writing and Abu Dhabi's red logo are recognised from the start. Every other emirate is learned
     from the plates you confirm: about 5 confirmed reads per emirate gives reliable results.</p>
-    <div style="overflow-x:auto"><table><thead><tr><th>Emirate</th><th>Long plate</th><th>Short plate</th><th>Your samples</th></tr></thead><tbody>
+    <div style="overflow-x:auto"><table class="emtable"><thead><tr><th>Emirate</th><th>Long plate</th><th>Short plate</th><th>Your samples</th></tr></thead><tbody>
       ${Object.entries(s.emirates).map(([k, n]) => `<tr><td>${n}</td><td>${plateHtml(k, SAMPLE[k][0], SAMPLE[k][1])}</td>
         <td>${plateHtml(k, SAMPLE[k][0], SAMPLE[k][1], true)}</td><td>${(s.emirate_samples || {})[k] || 0}</td></tr>`).join("")}
     </tbody></table></div>

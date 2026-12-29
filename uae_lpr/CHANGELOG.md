@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.7.2
+- **The panel fits phones.** Every tab was checked at phone width (360 and 390 px):
+  - **Guest passes** are shown as cards (plate, name, status and times) instead of a wide
+    table that pushed the page sideways; the form fills the width.
+  - **Visits** and **Plates** show each row as a small card on a phone instead of a table to
+    scroll sideways.
+  - **Gate settings** fit the screen (one column on a phone, times kept on one line).
+  - **Learning**: the stat tiles sit two side by side and both emirate plate designs fit.
+  - Inputs use 16 px text on phones, so an iPhone no longer zooms in when you tap one; card
+    grids can't get wider than the screen on small phones.
+  - In dark mode, links and the green/red chips (*valid now*, *problem*) are easier to read.
+
 ## 0.7.1
 - **Share a read on WhatsApp.** A **📤 Share** button on each read (Review and History)
   prepares a message with the car's details (plate, name, make and model, colour, body
