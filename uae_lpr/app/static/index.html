@@ -680,7 +680,8 @@ function localInput(t) {  // epoch seconds -> value for <input type="datetime-lo
 function shortWhen(t) {
   const d = new Date(t * 1000), today = new Date();
   const day = d.toDateString() === today.toDateString() ? "today"
-    : d.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
+    : d.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short",
+        ...(d.getFullYear() !== today.getFullYear() ? { year: "numeric" } : {}) });  // a pass for next year shows it
   return `${day} ${d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", hour12: true })}`;
 }
 function guestBox(guests, gate) {

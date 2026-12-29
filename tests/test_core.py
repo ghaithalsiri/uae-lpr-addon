@@ -1708,3 +1708,52 @@ def test_guest_pass_edit():
         gp.update(g["id"], Plate("K", "31643", "SHJ"), "Plumber", now - 100, now - 50, True)
     with pytest.raises(KeyError):
         gp.update(999, Plate("K", "31643", "SHJ"), "x", now, now + 60, True)
+
+
+def test_guest_still_trusted_after_you_correct_her_read(pipeline):
+    """A read of a guest's plate you press Correct/Fix on is saved as a learned plate: the
+    guest's next visit must still be trusted (it was matched as an ordinary plate)."""
+    import time as _t
+    proc, rec, published = pipeline
+    now = _t.time()
+    rec.queue = [("K31642", 0.95)]
+    proc.add_image("a0", "gate", "car", IMG, (100, 100, 500, 400))
+    proc.end_event("a0")
+    rid = published[-1]["read_id"]
+    proc.correct(rid, Plate("K", "31642", "DXB"), name="Visitor")
+    g = proc.guests.add(Plate("K", "31642"), "Guest name", now - 60, now + 3600)
+    assert g["emirate"] == "DXB"
+    proc.confirm(rid)  # Correct pressed while the pass is valid
+    assert proc.knowledge.known[g["key"]].source == "guest"
+    rec.queue = [("K31642", 0.95)]
+    proc.add_image("a1", "gate", "car", IMG, (100, 100, 500, 400))
+    r = published[-1]
+    assert r["known"] and r["guest"] and r["name"] == "Guest name"
+    assert r["known_key"] in proc.guests.gate_keys()
+    # Even if the entry was replaced some other way, the pass itself decides.
+    from app.learning import KnownPlate
+    proc.knowledge.known[g["key"]] = KnownPlate(Plate("K", "31642", "DXB"), "Visitor", "learned")
+    rec.queue = [("K31642", 0.95)]
+    proc.add_image("a2", "gate", "car", IMG, (100, 100, 500, 400))
+    assert published[-1]["known"] and published[-1]["guest"]
+    # The pass ends: back to the learned plate, with the name you gave.
+    proc.storage._exec("UPDATE guest_passes SET until=? WHERE id=?", (now - 1, g["id"]))
+    proc.guests.sync(force=True)
+    kp = proc.knowledge.known[g["key"]]
+    assert kp.source == "learned" and kp.name == "Visitor"
+    rec.queue = [("K31642", 0.95)]
+    proc.add_image("a3", "gate", "car", IMG, (100, 100, 500, 400))
+    assert not published[-1]["known"] and not published[-1]["guest"]
+
+
+def test_guest_read_by_trained_model_is_double_checked(pipeline):
+    import time as _t
+    proc, rec, published = pipeline
+    now = _t.time()
+    proc.guests.add(Plate("K", "31642", "DXB"), "Driver", now - 60, now + 3600)
+    proc.knowledge.known["DXB K 31642"] = __import__("app.learning", fromlist=["KnownPlate"]).KnownPlate(
+        Plate("K", "31642", "DXB"), "Driver", "learned")  # matched as an ordinary entry
+    rec.second = ""  # the built-in model sees no plate there
+    rec.queue = [("K31642", 0.99)]
+    proc.add_image("t1", "gate", "car", IMG, (100, 100, 500, 400))
+    assert not any(r["known"] for r in published)

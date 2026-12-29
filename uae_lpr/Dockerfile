@@ -51,5 +51,5 @@ COPY app ./app
 EXPOSE 8099
 CMD ["python", "-m", "app.main"]
 
-ENV UAE_LPR_VERSION=0.7.3
-LABEL io.hass.type="addon" io.hass.version="0.7.3"
+ENV UAE_LPR_VERSION=0.7.4
+LABEL io.hass.type="addon" io.hass.version="0.7.4"

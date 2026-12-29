@@ -28,7 +28,6 @@ log = logging.getLogger(__name__)
 TRUSTED_SOURCES = ("config", "user")
 # Trusted for this read: your cars, and guests while their pass is valid (checked again
 # in resolve, so a pass that just ended is never trusted).
-TRUSTED_NOW = TRUSTED_SOURCES + ("guest",)
 # A fix changing more characters than this is another car's plate, not a misread.
 MAX_LEARNED_EDITS = 2
 # A plate seen at the same spot by another car's event in this time is a parked car.
@@ -258,8 +257,11 @@ class Processor:
         """A read of one of your plates by a trained model: does the built-in model read
         its number in the same picture? (Not asked for other plates: it costs a read.)"""
         m = fr.match
-        if m is None or m.known.source not in TRUSTED_NOW or fr.ocr_bgr is None \
+        if m is None or fr.ocr_bgr is None \
                 or self.recognizer is None or not hasattr(self.recognizer, "second_opinion"):
+            return
+        # Your cars, and plates with a valid guest pass (whatever entry the read matched).
+        if m.known.source not in TRUSTED_SOURCES and self.guests.pass_for(m.known.plate) is None:
             return
         text = self.recognizer.second_opinion(fr.ocr_bgr)
         if text is None:
@@ -425,9 +427,12 @@ class Processor:
         # exact number with the code simply not read (common on Dubai plates).
         trusted = False
         via = vote.match.via if vote.match else None
+        # A valid guest pass for this plate: looked up by the plate itself, not by the kind
+        # of entry the read matched (a plate you corrected is also a "learned" entry).
         guest = None
-        if known is not None and known.source == "guest":
-            guest = self.guests.pass_for(known.plate)
+        if known is not None and known.source not in TRUSTED_SOURCES:
+            guest = self.guests.pass_for(known.plate.with_emirate(plate.emirate)
+                                         if known.plate.emirate == UNKNOWN else known.plate)
         if known is not None and (known.source in TRUSTED_SOURCES or guest is not None):
             for fr in frames or [vote.best_frame]:
                 m = fr.match
@@ -502,7 +507,8 @@ class Processor:
             "looks_like_score": looks_score,
             # Show the code with each name ("My car (A) or Car 2 (B)") so a mix-up in
             # the registered names is visible.
-            "name": known.name if known else " or ".join(
+            "name": (guest["name"] or known.name) if trusted and guest is not None
+                    else known.name if known else " or ".join(
                 f"{kp.name} ({kp.plate.code})" if kp.name else kp.plate.display
                 for kp in sorted(possible, key=lambda k: k.plate.code)),
         }
@@ -676,7 +682,12 @@ class Processor:
         if existing and existing.source in TRUSTED_SOURCES:
             source = existing.source
         kp = KnownPlate(plate, name or (existing.name if existing else ""), source)
-        self.knowledge.add_known(kp)
+        if existing is not None and existing.source == "guest":
+            # Plate of a valid guest pass: stays a guest until the pass ends, then is
+            # this learned plate (with its name).
+            self.guests.restore_as(kp)
+        else:
+            self.knowledge.add_known(kp)
         self.storage.save_known(kp)
         if name:
             self.storage.update_read(read["id"], known_name=name)

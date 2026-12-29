@@ -26,6 +26,8 @@ class GuestPasses:
         self._lock = threading.Lock()
         self._synced = 0.0
         self._in_knowledge: dict[str, KnownPlate] = {}  # key -> what was there before
+        self._rows: list[dict] | None = None  # the passes, read again every 10 s or on change
+        self._rows_at = 0.0
 
     # ----------------------------------------------------------- reading
     @staticmethod
@@ -39,10 +41,20 @@ class GuestPasses:
     def plate(row: dict) -> Plate:
         return Plate(row["code"] or "", row["number"] or "", row["emirate"] or UNKNOWN)
 
+    def _passes(self) -> list[dict]:
+        # Looked up for every frame of a car that matches a plate: don't read the database
+        # each time.
+        if self._rows is None or time.time() - self._rows_at > 10:
+            self._rows, self._rows_at = self.storage.list_guests(), time.time()
+        return self._rows
+
+    def _changed(self) -> None:
+        self._rows = None
+
     def list(self, now: float | None = None) -> list[dict]:
         now = time.time() if now is None else now
         out = []
-        for r in self.storage.list_guests():
+        for r in self._passes():
             p = self.plate(r)
             out.append(dict(r, key=p.key, display=p.display, status=self.status(r, now),
                             opens_gate=bool(r["opens_gate"])))
@@ -87,6 +99,7 @@ class GuestPasses:
         self._check(start, until)
         plate = self._with_emirate(plate)
         gid = self.storage.add_guest(plate, name.strip(), start, until, opens_gate, notes.strip())
+        self._changed()
         log.info("Guest pass added: %s (%s), %s to %s%s", plate.display, name or "no name",
                  time.strftime("%d/%m %H:%M", time.localtime(start)),
                  time.strftime("%d/%m %H:%M", time.localtime(until)),
@@ -102,6 +115,7 @@ class GuestPasses:
         if not self.storage.update_guest(guest_id, plate, name.strip(), start, until,
                                          opens_gate, notes.strip()):
             raise KeyError(guest_id)
+        self._changed()
         log.info("Guest pass changed: %s (%s), %s to %s%s", plate.display, name or "no name",
                  time.strftime("%d/%m %H:%M", time.localtime(start)),
                  time.strftime("%d/%m %H:%M", time.localtime(until)),
@@ -111,14 +125,26 @@ class GuestPasses:
 
     def remove(self, guest_id: int) -> bool:
         ok = self.storage.delete_guest(guest_id)
+        self._changed()
         self.sync(force=True)
         return ok
+
+    def restore_as(self, kp: KnownPlate) -> None:
+        """What a guest plate becomes when its pass ends (a read of it was corrected or
+        confirmed while the pass is valid)."""
+        with self._lock:
+            if kp.plate.key in self._in_knowledge:
+                self._in_knowledge[kp.plate.key] = kp
+            else:
+                self.knowledge.add_known(kp)
 
     # ----------------------------------------------------------- matching
     def sync(self, force: bool = False, now: float | None = None) -> None:
         """Put the plates of valid passes among the plates the reads are matched against,
         and take ended ones out (at most every 20 s unless ``force``)."""
         now = time.time() if now is None else now
+        if force:
+            self._changed()
         with self._lock:
             if not force and now - self._synced < 20:
                 return

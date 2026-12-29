@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.7.4
+- **Fix: a guest with a valid pass was not let in after you corrected one of their reads.**
+  Pressing **✓ Correct** or **Fix** on a read of the guest's plate saved it as an ordinary
+  learned plate, which replaced the guest in the add-on's memory. The guest's next visit was
+  then read as that plate (`alias match`, with the name, but not trusted): no guest line in
+  the message, no gate, no "Gate opened". The pass is now looked up by the plate itself on
+  every read, and correcting a guest's read keeps the guest until the pass ends (the plate
+  then becomes the learned plate, with the name you gave).
+- With your own trained model, a guest's read is still double-checked by the built-in model,
+  whichever entry it matched.
+- A guest pass ending in another year shows the year (`Wed, 29 Dec 2027`): a pass made for
+  a year by mistake is visible.
+
 ## 0.7.3
 - **Edit a guest pass.** **✎ Edit** on each pass in **My cars → Guest passes** changes the
   plate, name, a note, from/until and whether it opens the gate, with quick buttons (**+1 day**
