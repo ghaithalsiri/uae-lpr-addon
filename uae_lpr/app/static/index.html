@@ -92,7 +92,10 @@
   .gform label.dt input { flex: 1; min-width: 0; }
   .glist { display: flex; flex-direction: column; }
   .gitem { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 0; border-top: 1px solid var(--line); }
-  .gitem .ginfo { flex: 1 1 180px; min-width: 0; } .gitem .gtop { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .gitem .ginfo { flex: 1 1 180px; min-width: 0; } .gitem .gbtns { display: flex; gap: 6px; }
+  .gitem.editing { display: block; } .gedit { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+  .gedit .ge-plate, .gedit .ge-name, .gedit .ge-notes { flex: 1 1 170px; min-width: 0; }
+  .gedit label.dt { display: flex; align-items: center; gap: 6px; flex: 1 1 240px; min-width: 0; } .gedit label.dt input { flex: 1; min-width: 0; } .gitem .gtop { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
   .chip.ok { color: var(--accent); } .chip.bad { color: var(--danger); } .chip.warn { color: var(--warn); }
   .actions { display: flex; gap: 6px; flex-wrap: wrap; }
   .edit { display: none; gap: 6px; flex-wrap: wrap; align-items: center; }
@@ -620,7 +623,7 @@ async function renderMyCars() {
     </div>`).join("") || `<div class="empty">No cars yet: add one above, or tick <b>My car (trusted)</b> when you fix a read.</div>`}</div>
     <datalist id="colourlist">${COLOURS.map(c => `<option value="${c}">`).join("")}</datalist>`;
   $("#gset").onclick = () => gateSettings(gate);
-  wireGuests();
+  wireGuests(guests);
   if ($("#gopen")) $("#gopen").onclick = async () => {
     if (!confirm(`Open ${gate.entity} now?`)) return;
     try { await post("api/gate/open"); toast("Gate opened"); } catch (e) { toast(e.message); }
@@ -713,18 +716,26 @@ function guestBox(guests, gate) {
         <div class="hint">${shortWhen(g.start)} → ${shortWhen(g.until)}</div>
         ${g.notes ? `<div class="hint">${esc(g.notes)}</div>` : ""}
       </div>
-      <button class="btn danger" data-guest="${g.id}">Remove</button></div>`).join("")}</div>`
+      <div class="gbtns"><button class="btn" data-gedit="${g.id}">✎ Edit</button>
+        <button class="btn danger" data-guest="${g.id}">Remove</button></div></div>`).join("")}</div>`
       : `<div class="hint">No guest passes.</div>`}
   </details>`;
 }
-function wireGuests() {
+function wireGuests(guests) {
   if (!$("#gadd")) return;
-  document.querySelectorAll("button[data-until]").forEach(b => b.onclick = () => {
-    const start = new Date($("#gstart").value || Date.now()), d = new Date(start);
-    if (b.dataset.until === "tonight") { d.setHours(23, 0, 0, 0); if (d <= start) d.setDate(d.getDate() + 1); }
-    else d.setTime(start.getTime() + { "24h": 1, "3d": 3, "7d": 7 }[b.dataset.until] * 86400000);
-    $("#guntil").value = localInput(d.getTime() / 1000);
-  });
+  const quick = (b, startEl, untilEl) => {
+    const k = b.dataset.until, now = new Date();
+    if (k === "plus1") {  // extend: one more day from the current end (or from now if it ended)
+      const end = untilEl.value ? new Date(untilEl.value) : now;
+      untilEl.value = localInput((Math.max(end.getTime(), now.getTime()) + 86400000) / 1000);
+      return;
+    }
+    const start = new Date(startEl.value || Date.now()), from = start < now ? now : start, d = new Date(from);
+    if (k === "tonight") { d.setHours(23, 0, 0, 0); if (d <= from) d.setDate(d.getDate() + 1); }
+    else d.setTime(from.getTime() + { "24h": 1, "3d": 3, "7d": 7 }[k] * 86400000);
+    untilEl.value = localInput(d.getTime() / 1000);
+  };
+  document.querySelectorAll(".gquick button[data-until]").forEach(b => b.onclick = () => quick(b, $("#gstart"), $("#guntil")));
   $("#gadd").onclick = async () => {
     if (!$("#guntil").value) { toast("Choose until when the pass is valid"); return; }
     try {
@@ -736,9 +747,51 @@ function wireGuests() {
     } catch (e) { toast(e.message); }
   };
   document.querySelectorAll("button[data-guest]").forEach(b => b.onclick = async () => {
-    if (!confirm("Remove this guest pass? The plate is no longer trusted.")) return;
-    try { await api(`api/guests/${b.dataset.guest}`, { method: "DELETE" }); renderMyCars(); }
+    // Two taps instead of confirm(): dialogs don't always work in the HA app.
+    if (!b.dataset.armed) {
+      b.dataset.armed = "1"; b.textContent = "Tap again to remove";
+      setTimeout(() => { delete b.dataset.armed; b.textContent = "Remove"; }, 3000);
+      return;
+    }
+    try { await api(`api/guests/${b.dataset.guest}`, { method: "DELETE" }); toast("Guest pass removed"); renderMyCars(); }
     catch (e) { toast(e.message); }
+  });
+  document.querySelectorAll("button[data-gedit]").forEach(b => b.onclick = () => {
+    const g = guests.find(x => String(x.id) === b.dataset.gedit), item = b.closest(".gitem");
+    if (!g) return;
+    const plateText = `${g.emirate && g.emirate !== "UNK" ? g.emirate + " " : ""}${g.code ? g.code + " " : ""}${g.number}`;
+    item.classList.add("editing");
+    item.innerHTML = `<div class="gplate">${plateHtml(g.emirate, g.code, g.number)}</div>
+      <div class="gedit">
+        <input class="ge-plate" value="${esc(plateText)}" placeholder="Plate, e.g. DXB A 12345" autocapitalize="characters">
+        <input class="ge-name" value="${esc(g.name || "")}" placeholder="Name, e.g. Driver">
+        <input class="ge-notes" value="${esc(g.notes || "")}" placeholder="Note (optional)">
+        <label class="hint dt"><span>From</span><input class="ge-start" type="datetime-local" value="${localInput(g.start)}"></label>
+        <label class="hint dt"><span>Until</span><input class="ge-until" type="datetime-local" value="${localInput(g.until)}"></label>
+      </div>
+      <div class="gedit">
+        <span class="hint">Until:</span>
+        <button class="btn" data-until="plus1">+1 day</button>
+        <button class="btn" data-until="tonight">Tonight 11 PM</button>
+        <button class="btn" data-until="24h">24 hours</button>
+        <button class="btn" data-until="7d">1 week</button>
+        <label class="row"><input type="checkbox" class="ge-gate" ${g.opens_gate ? "checked" : ""}> 🚪 Opens the gate</label>
+      </div>
+      <div class="gedit"><button class="btn primary ge-save">Save</button><button class="btn ge-cancel">Cancel</button></div>`;
+    item.querySelectorAll("button[data-until]").forEach(q => q.onclick = () => quick(q, $(".ge-start", item), $(".ge-until", item)));
+    $(".ge-plate", item).focus();
+    $(".ge-cancel", item).onclick = () => renderMyCars();
+    $(".ge-save", item).onclick = async () => {
+      if (!$(".ge-until", item).value) { toast("Choose until when the pass is valid"); return; }
+      try {
+        await post(`api/guests/${g.id}`, { plate: $(".ge-plate", item).value, name: $(".ge-name", item).value,
+          notes: $(".ge-notes", item).value,
+          start: new Date($(".ge-start", item).value || Date.now()).getTime() / 1000,
+          until: new Date($(".ge-until", item).value).getTime() / 1000,
+          opens_gate: $(".ge-gate", item).checked });
+        toast("Guest pass saved"); renderMyCars();
+      } catch (e) { toast(e.message); }
+    };
   });
 }
 

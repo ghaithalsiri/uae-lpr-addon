@@ -502,7 +502,12 @@ car, cameras and hours). Notifications count a guest as *others*, so with
 `notify_for: others` you are told when your guest arrives. Before the pass starts and after
 it ends, the plate is an ordinary plate again, and whatever the add-on knew about it before
 is back. The list shows each pass as *starts later*, *valid now* or *ended*; ended passes are
-removed after 30 days, or with **Remove**.
+removed after 30 days, or with **Remove** (tap it twice).
+
+**✎ Edit** on a pass changes its plate (e.g. a typing mistake), name, a note, when it is valid
+and whether it opens the gate. **+1 day** extends it by a day from its current end, and an
+ended pass can be extended to use it again. The change applies at once: a corrected plate is
+trusted instead of the old one.
 
 ## Storage and pictures
 

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.3
+- **Edit a guest pass.** **✎ Edit** on each pass in **My cars → Guest passes** changes the
+  plate, name, a note, from/until and whether it opens the gate, with quick buttons (**+1 day**
+  extends the pass from its current end, *Tonight 11 PM*, *24 hours*, *1 week*). An ended
+  pass can be extended to use it again. A corrected plate is trusted at once, the old one no
+  longer.
+- **Remove** on a guest pass now asks with a second tap instead of a pop-up, which doesn't
+  always show in the Home Assistant app.
+
 ## 0.7.2
 - **The panel fits phones.** Every tab was checked at phone width (360 and 390 px):
   - **Guest passes** are shown as cards (plate, name, status and times) instead of a wide

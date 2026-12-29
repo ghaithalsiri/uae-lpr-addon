@@ -521,6 +521,14 @@ class Storage:
                    (time.time() - keep_expired_days * 86400,))
         return self._query("SELECT * FROM guest_passes ORDER BY start DESC, id DESC")
 
+    def update_guest(self, guest_id: int, plate: Plate, name: str, start: float, until: float,
+                     opens_gate: bool = True, notes: str = "") -> bool:
+        return bool(self._exec(
+            "UPDATE guest_passes SET emirate=?,code=?,number=?,name=?,notes=?,start=?,until=?,"
+            "opens_gate=? WHERE id=?",
+            (plate.emirate, plate.code, plate.number, name, notes, float(start), float(until),
+             1 if opens_gate else 0, int(guest_id))).rowcount)
+
     def delete_guest(self, guest_id: int) -> bool:
         return bool(self._exec("DELETE FROM guest_passes WHERE id=?", (int(guest_id),)).rowcount)
 

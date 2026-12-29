@@ -212,9 +212,9 @@ def build_app(processor: Processor, run_in_thread) -> web.Application:
     async def guests(_):
         return web.json_response(p.guests.list())
 
-    @routes.post("/api/guests")
-    async def add_guest(req):
-        """A guest pass: plate, name, valid from/until (epoch seconds, the browser's time)."""
+    async def _guest(req, gid: int | None = None):
+        """Add (gid None) or change a guest pass: plate, name, valid from/until (epoch
+        seconds, the browser's time), opens_gate, notes."""
         b = await _body(req)
         plate = parse_key(str(b.get("plate", "")))
         if plate is None:
@@ -222,12 +222,25 @@ def build_app(processor: Processor, run_in_thread) -> web.Application:
         try:
             start = float(b.get("start") or time.time())
             until = float(b["until"])
-            g = p.guests.add(plate, str(b.get("name", ""))[:60], start, until,
-                             bool(b.get("opens_gate", True)), str(b.get("notes", ""))[:200])
         except (KeyError, TypeError, ValueError) as exc:
-            raise web.HTTPBadRequest(text=str(exc) if isinstance(exc, ValueError) else
-                                     "Give the time the pass ends") from exc
+            raise web.HTTPBadRequest(text="Give the time the pass ends") from exc
+        args = (plate, str(b.get("name", ""))[:60], start, until,
+                bool(b.get("opens_gate", True)), str(b.get("notes", ""))[:200])
+        try:
+            g = p.guests.add(*args) if gid is None else p.guests.update(gid, *args)
+        except ValueError as exc:
+            raise web.HTTPBadRequest(text=str(exc)) from exc
+        except KeyError as exc:
+            raise web.HTTPNotFound(text="Guest pass not found") from exc
         return web.json_response(g)
+
+    @routes.post("/api/guests")
+    async def add_guest(req):
+        return await _guest(req)
+
+    @routes.post(r"/api/guests/{gid:\d+}")
+    async def edit_guest(req):
+        return await _guest(req, int(req.match_info["gid"]))
 
     @routes.delete(r"/api/guests/{gid:\d+}")
     async def delete_guest(req):

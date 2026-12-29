@@ -66,17 +66,26 @@ class GuestPasses:
         return {g["key"] for g in self.active(now) if g["opens_gate"]}
 
     # ----------------------------------------------------------- changing
-    def add(self, plate: Plate, name: str, start: float, until: float,
-            opens_gate: bool = True, notes: str = "") -> dict:
+    @staticmethod
+    def _check(start: float, until: float) -> None:
         if until <= start:
             raise ValueError("The pass must end after it starts")
         if until < time.time():
             raise ValueError("This pass would already have ended")
-        if plate.emirate == UNKNOWN:  # a plate seen before with its emirate: the same car
+
+    def _with_emirate(self, plate: Plate) -> Plate:
+        """A plate seen before with its emirate (same code and number) is the same car."""
+        if plate.emirate == UNKNOWN:
             same = [kp.plate for kp in self.knowledge.known.values() if kp.plate.code == plate.code
                     and kp.plate.number == plate.number and kp.plate.emirate != UNKNOWN]
             if len({p.emirate for p in same}) == 1:
-                plate = same[0]
+                return same[0]
+        return plate
+
+    def add(self, plate: Plate, name: str, start: float, until: float,
+            opens_gate: bool = True, notes: str = "") -> dict:
+        self._check(start, until)
+        plate = self._with_emirate(plate)
         gid = self.storage.add_guest(plate, name.strip(), start, until, opens_gate, notes.strip())
         log.info("Guest pass added: %s (%s), %s to %s%s", plate.display, name or "no name",
                  time.strftime("%d/%m %H:%M", time.localtime(start)),
@@ -84,6 +93,21 @@ class GuestPasses:
                  ", opens the gate" if opens_gate else "")
         self.sync(force=True)
         return next(g for g in self.list() if g["id"] == gid)
+
+    def update(self, guest_id: int, plate: Plate, name: str, start: float, until: float,
+               opens_gate: bool = True, notes: str = "") -> dict:
+        """Change a pass (plate, name, times, gate, notes); an ended pass can be extended."""
+        self._check(start, until)
+        plate = self._with_emirate(plate)
+        if not self.storage.update_guest(guest_id, plate, name.strip(), start, until,
+                                         opens_gate, notes.strip()):
+            raise KeyError(guest_id)
+        log.info("Guest pass changed: %s (%s), %s to %s%s", plate.display, name or "no name",
+                 time.strftime("%d/%m %H:%M", time.localtime(start)),
+                 time.strftime("%d/%m %H:%M", time.localtime(until)),
+                 ", opens the gate" if opens_gate else "")
+        self.sync(force=True)
+        return next(g for g in self.list() if g["id"] == guest_id)
 
     def remove(self, guest_id: int) -> bool:
         ok = self.storage.delete_guest(guest_id)

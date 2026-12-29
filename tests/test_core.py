@@ -1684,3 +1684,27 @@ def test_share_through_waha_to_a_number():
     assert chat_id("050 123 4567") == chat_id("00971501234567") == "971501234567@c.us"
     off = Notifier("")
     assert not off.share("x", None, "0501234567") and "waha_url" in off.last_error
+
+
+def test_guest_pass_edit():
+    import time as _t
+    import tempfile
+    from app.guests import GuestPasses
+    from app.storage import Storage as _S
+    k = Knowledge()
+    gp = GuestPasses(_S(tempfile.mkdtemp()), k)
+    now = _t.time()
+    g = gp.add(Plate("K", "31642", "SHJ"), "Visitor", now - 5, now + 60, opens_gate=False)
+    assert "SHJ K 31642" not in gp.gate_keys()
+    # rename, open the gate, extend
+    g2 = gp.update(g["id"], Plate("K", "31642", "SHJ"), "Plumber", now - 5, now + 3600, True, "blue van")
+    assert g2["name"] == "Plumber" and g2["notes"] == "blue van" and g2["until"] == now + 3600
+    assert "SHJ K 31642" in gp.gate_keys() and k.known["SHJ K 31642"].name == "Plumber"
+    # a mistyped plate fixed: the old plate is no longer trusted, the new one is
+    gp.update(g["id"], Plate("K", "31643", "SHJ"), "Plumber", now - 5, now + 3600, True)
+    assert k.known["SHJ K 31642"].source != "guest" and k.known["SHJ K 31643"].source == "guest"
+    # an ended pass can be extended; it can't be moved to end in the past
+    with pytest.raises(ValueError):
+        gp.update(g["id"], Plate("K", "31643", "SHJ"), "Plumber", now - 100, now - 50, True)
+    with pytest.raises(KeyError):
+        gp.update(999, Plate("K", "31643", "SHJ"), "x", now, now + 60, True)
